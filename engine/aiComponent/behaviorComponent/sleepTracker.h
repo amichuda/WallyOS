@@ -46,8 +46,14 @@ public:
   // stimulation into account at all.
   bool IsSleepy(bool fromSleep) const;
 
-  // check if local time is within the defined "night time" hours
+  // check if local time is within the defined "night time" hours (WallyOS: between bedtime and wake-up time
+  // when they are set on wire-pod's robot page)
   bool IsNightTime() const;
+
+  // WallyOS: bedtime and wake-up time (persistent/wally/sleep_times, "HH:MM-HH:MM" in his time zone). True only
+  // when they are set, he knows the local time, and it is between bedtime and wake-up time now.
+  bool IsBedtime() const;
+  bool HasSleepTimes() const { int bedMin = -1, wakeMin = -1; return GetSleepTimes(bedMin, wakeMin); }
 
   // WallyOS: asleep right now, and how long he has been awake (0 while asleep; counts from engine start
   // if he has not slept yet)
@@ -70,6 +76,12 @@ private:
   float _awakeSince_s = 0.0f;
 
   std::vector<::Signal::SmartHandle> _eventHandles;
+
+  // WallyOS: bedtime and wake-up time in minutes after midnight (-1: not set), re-read every few seconds
+  mutable int _bedtimeMin = -1;
+  mutable int _wakeupMin = -1;
+  mutable float _nextBedtimeRead_s = -1.0f;
+  bool GetSleepTimes(int& bedMin, int& wakeMin) const;
 
   void PopulateWebVizJson(Json::Value& data) const;
 };

@@ -179,6 +179,51 @@ float SleepTracker::GetTimeAwake_s() const
   return BaseStationTimer::getInstance()->GetCurrentTimeInSeconds() - _awakeSince_s;
 }
 
+namespace {
+  // WallyOS: the window from bedtime to wake-up time, which may wrap past midnight
+  bool InSleepWindow(int nowMin, int bedMin, int wakeMin)
+  {
+    return (bedMin < wakeMin) ? (nowMin >= bedMin && nowMin < wakeMin)
+                              : (nowMin >= bedMin || nowMin < wakeMin);
+  }
+}
+
+bool SleepTracker::GetSleepTimes(int& bedMin, int& wakeMin) const
+{
+  // WallyOS: wire-pod's robot page saves "HH:MM-HH:MM" (bedtime-wake-up time); no file = not set
+  const float now_s = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+  if( _nextBedtimeRead_s < 0.0f || now_s >= _nextBedtimeRead_s ) {
+    _nextBedtimeRead_s = now_s + 5.0f;
+    int bh = -1, bm = -1, wh = -1, wm = -1;
+    _bedtimeMin = _wakeupMin = -1;
+    if( FILE* f = fopen("/data/data/com.anki.victor/persistent/wally/sleep_times", "r") ) {
+      if( fscanf(f, "%2d:%2d-%2d:%2d", &bh, &bm, &wh, &wm) == 4 &&
+          bh >= 0 && bh <= 23 && bm >= 0 && bm <= 59 && wh >= 0 && wh <= 23 && wm >= 0 && wm <= 59 &&
+          (bh * 60 + bm) != (wh * 60 + wm) ) {
+        _bedtimeMin = bh * 60 + bm;
+        _wakeupMin = wh * 60 + wm;
+      }
+      fclose(f);
+    }
+  }
+  bedMin = _bedtimeMin;
+  wakeMin = _wakeupMin;
+  return _bedtimeMin >= 0;
+}
+
+bool SleepTracker::IsBedtime() const
+{
+  int bedMin = -1, wakeMin = -1;
+  if( !GetSleepTimes(bedMin, wakeMin) ) {
+    return false;
+  }
+  struct tm localTime;
+  if( !WallTime::getInstance()->GetApproximateLocalTime(localTime) ) {
+    return false;   // he doesn't know the time: no bedtime rules
+  }
+  return InSleepWindow(localTime.tm_hour * 60 + localTime.tm_min, bedMin, wakeMin);
+}
+
 bool SleepTracker::IsNightTime() const
 {
   struct tm localTime;
@@ -186,6 +231,12 @@ bool SleepTracker::IsNightTime() const
     // arbitrarily default to "night", if timezone isn't set or system reports some other time failure
     // (doesn't need to be synced accurately though)
     return true;
+  }
+
+  // WallyOS: with a bedtime and wake-up time set, night is the time between them
+  int bedMin = -1, wakeMin = -1;
+  if( GetSleepTimes(bedMin, wakeMin) ) {
+    return InSleepWindow(localTime.tm_hour * 60 + localTime.tm_min, bedMin, wakeMin);
   }
 
   const int currMins = localTime.tm_min;

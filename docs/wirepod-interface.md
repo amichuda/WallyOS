@@ -1,4 +1,4 @@
-# WallyOS ↔ wire-pod interface (WallyOS 1.3.4)
+# WallyOS ↔ wire-pod interface (WallyOS 1.3.4, updated for 1.3.6)
 
 How wire-pod talks to a WallyOS robot for messages and announcements, the back-button option, back-light
 packs and the extra sensors. Everything uses what wire-pod already has: its authenticated SDK/gateway
@@ -186,8 +186,37 @@ pack folder.
 
 **Set** (unchanged mechanism): `AppIntent{ intent: "intent_wally_setting", param: "<key>=<value>" }`.
 New keys: `button_press`, `light_pack`, `light_custom` (values above), `habitat` (`on`/`off`, default off:
-habitat mode, white lines on the floor are the edge he doesn't drive over; nothing else changes). Bad values are ignored and logged
-(`BehaviorWallyScreen.BadSetting`).
+habitat mode, white lines on the floor are the edge he doesn't drive over; nothing else changes), `styles` and
+`sleep_times` (WallyOS 1.3.6, below). Bad values are ignored and logged (`BehaviorWallyScreen.BadSetting`).
+
+**Style switches** (`features` has `styles`): `styles=<groups>`, the groups that are on, comma-separated, any of
+`wireos`, `viccyware`, `wallyos` (saved in canonical order). `wireos` (Vector's own) is always on and has no switch:
+it is added if missing, so only Viccyware and WallyOS can be turned off. Not set = all on (how he always was).
+Every clip and sound on the robot belongs to the group it came from (`config/engine/wally_styles.json`, made at build
+time by `wallyos/tools/style_map.py`; nothing is shipped twice, so turning a group off brings nothing back):
+- an animation group doesn't pick a clip whose group is off, as long as it has another clip (for that mood) whose
+  group is on; if it has none, it plays as before, so no behaviour loses its animation. Clips a behaviour plays by
+  name (not through a group) play as before;
+- a sound moment in a clip with several possible sounds doesn't pick one whose group is off; the others share its
+  chance. Only one possible sound, or all of them off: it plays as before. Sounds count as WireOS unless they are
+  Viccyware's own or changed by Viccyware, or Wally's own (his sound pack and the extra choices WallyOS added).
+Applied within a second, no restart.
+
+**Bedtime** (`features` has `sleep_times`): `sleep_times=HH:MM-HH:MM` (bedtime-wake-up time, 24-hour, in his own time
+zone, the two times different) or `sleep_times=off`. Not set = as before (night 21:00-07:00). When set:
+- night (for everything that asks "is it night") is from bedtime to wake-up time;
+- at bedtime he goes to his charger and sleeps; not while a voice command, an answer or a message is going on, not in
+  the first 10 minutes after someone woke him, and only when he is on the ground;
+- until the wake-up time he stays in deep sleep: sounds, pokes and the lights coming on don't wake him, and he doesn't
+  get up to look for people. "Hey Wally", touching him, picking him up, a timer, the SDK and messages/announcements
+  still wake him (then he goes back to sleep 10 minutes later);
+- at the wake-up time he gets up (only if he slept during bedtime);
+- if he doesn't know the local time, none of this applies.
+
+**Power** (`features` has `power`): `AppIntent{ intent: "intent_wally_power_off" }` and
+`AppIntent{ intent: "intent_wally_restart" }` (no param; also the voice commands). He plays his goodbye animation
+(power off) or restart animation, writes everything to flash, then powers down (like the back-button power-off) or
+reboots. wire-pod should ask before sending them.
 
 **Report** (`wally_report`, existing): sent by the robot when a setting changes (within ~15 s) and every 5 min.
 New lines in the body:
@@ -196,10 +225,12 @@ New lines in the body:
 button_press=listen
 light_pack=wallyos
 habitat=off
+styles=                                                             (empty = all on)
+sleep_times=                                                        (empty = not set)
 light_custom={"streaming":{"color":"1FE3C3","pattern":"p040"}}     (compact JSON on one line, {} if none)
 version=1.3.5
 os_version=3.0.2.123d
-features=notify,button_press,light_packs,events,habitat,state_push
+features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power
 ```
 
 An empty value means the default (`listen`, `wallyos`).

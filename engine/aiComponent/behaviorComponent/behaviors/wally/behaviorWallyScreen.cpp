@@ -8,7 +8,8 @@
  *              persistent/wally/eye_size; vic-anim picks it up within a second and draws every face that size.
  *              App intent intent_wally_setting ("key=value", from wire-pod's robot page): the WallyOS settings
  *              kept in persistent/wally/<key> (remote_log, count, net_name, speech_glow, question_len, button_press,
- *              light_pack, habitat; light_custom is merged into light_custom.json). See docs/wirepod-interface.md.
+ *              light_pack, habitat, styles, sleep_times; light_custom is merged into light_custom.json). See
+ *              docs/wirepod-interface.md.
  **/
 
 #include "engine/aiComponent/behaviorComponent/behaviors/wally/behaviorWallyScreen.h"
@@ -208,6 +209,46 @@ void BehaviorWallyScreen::ApplySetting(const std::string& keyValue)
   } else if( key == "light_custom" ) {
     ApplyLightCustom(value);
     return;
+  } else if( key == "styles" ) {
+    // style switches: the groups that are on, any of viccyware, wallyos (wireos is always on, there is no switch
+    // for it); read by vic-engine and vic-anim within a second (coretech/common/engine/utils/wallyStyles.h)
+    value = Lower(value);
+    bool on[3] = {false, false, false};
+    const char* names[3] = {"wireos", "viccyware", "wallyos"};
+    ok = allOf("abcdefghijklmnopqrstuvwxyz,");
+    size_t start = 0;
+    while( ok && start <= value.size() ) {
+      size_t end = value.find(',', start);
+      if( end == std::string::npos ) { end = value.size(); }
+      const std::string w = value.substr(start, end - start);
+      bool known = false;
+      for( int i = 0; i < 3; ++i ) {
+        if( w == names[i] ) { on[i] = true; known = true; }
+      }
+      ok = known;
+      start = end + 1;
+    }
+    if( ok ) {
+      on[0] = true;  // WireOS (Vector's own) is always on
+      value.clear();
+      for( int i = 0; i < 3; ++i ) {
+        if( on[i] ) { value += (value.empty() ? "" : ",") + std::string(names[i]); }
+      }
+    }
+  } else if( key == "sleep_times" ) {
+    // bedtime and wake-up time, "HH:MM-HH:MM" in his own time zone, or "off" (SleepTracker reads it)
+    value = Lower(value);
+    if( value == "off" ) {
+      remove("/data/data/com.anki.victor/persistent/wally/sleep_times");
+      LOG_WARNING("BehaviorWallyScreen.Setting", "sleep_times = off");
+      return;
+    }
+    int bh = -1, bm = -1, wh = -1, wm = -1;
+    char extra = 0;
+    ok = value.size() == 11 && allOf("0123456789:-") &&
+         sscanf(value.c_str(), "%2d:%2d-%2d:%2d%c", &bh, &bm, &wh, &wm, &extra) == 4 &&
+         bh >= 0 && bh <= 23 && bm >= 0 && bm <= 59 && wh >= 0 && wh <= 23 && wm >= 0 && wm <= 59 &&
+         (bh * 60 + bm) != (wh * 60 + wm);
   }
   if( !ok ) {
     LOG_WARNING("BehaviorWallyScreen.BadSetting", "ignoring '%s'", keyValue.c_str());

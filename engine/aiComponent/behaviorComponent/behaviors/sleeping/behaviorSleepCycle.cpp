@@ -397,6 +397,10 @@ void BehaviorSleepCycle::OnBehaviorActivated()
 
     const float currTime_s = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
     _dVars.lastWakeUpTime_s = currTime_s;
+    // WallyOS: started during bedtime (e.g. after a restart): not a wake-up, so he goes back to sleep
+    if( GetBEI().GetSleepTracker().IsBedtime() ) {
+      _dVars.lastWakeUpTime_s = -1.0f;
+    }
 
     // starts in "awake", so delegate right away to awake behavior
     if( _iConfig.awakeDelegate->WantsToBeActivated() ) {
@@ -608,6 +612,36 @@ void BehaviorSleepCycle::BehaviorUpdate()
       }
     }
 
+    // WallyOS: bedtime. Asleep between bedtime and wake-up time he stays in deep sleep (sounds, pokes and light
+    // don't wake him) and doesn't get up to look for people; at the wake-up time he gets up.
+    if( _dVars.currState == SleepStateID::LightSleep ||
+        _dVars.currState == SleepStateID::DeepSleep ) {
+      if( GetBEI().GetSleepTracker().IsBedtime() ) {
+        _dVars.sleptAtBedtime = true;
+        if( _dVars.reactionState == SleepReactionType::NotReacting &&
+            _dVars.currState == SleepStateID::LightSleep ) {
+          LOG_WARNING("BehaviorSleepCycle.Bedtime", "bedtime: light sleep -> deep sleep");
+          TransitionToDeepSleep();
+          return;
+        }
+        if( _dVars.nextPersonCheckTime_s > 0.0f && currTime_s >= _dVars.nextPersonCheckTime_s ) {
+          _dVars.nextPersonCheckTime_s = currTime_s + 60.0f;
+        }
+      }
+      else if( _dVars.sleptAtBedtime ) {
+        // (only when the times are still set and he knows the time: switching them off doesn't wake him)
+        _dVars.sleptAtBedtime = false;
+        struct tm localTime;
+        if( _dVars.reactionState == SleepReactionType::NotReacting &&
+            GetBEI().GetSleepTracker().HasSleepTimes() &&
+            WallTime::getInstance()->GetApproximateLocalTime(localTime) ) {
+          LOG_WARNING("BehaviorSleepCycle.Bedtime", "wake-up time: getting up");
+          WakeUp(WakeReason::NotSleepy, true);
+          return;
+        }
+      }
+    }
+
     if( _dVars.currState == SleepStateID::LightSleep ||
         _dVars.currState == SleepStateID::DeepSleep ) {
 
@@ -625,6 +659,7 @@ void BehaviorSleepCycle::BehaviorUpdate()
 
     if( _dVars.reactionState == SleepReactionType::NotReacting &&
         ShouldReactToSoundInState(_dVars.currState) &&
+        !GetBEI().GetSleepTracker().IsBedtime() &&
         _iConfig.sleepingSoundReactionBehavior->WantsToBeActivated() ) {
       CancelDelegates(false);
       SetReactionState(SleepReactionType::Sound);
@@ -779,6 +814,20 @@ bool BehaviorSleepCycle::GoToSleepIfNeeded()
     return true;
   }
 
+  // WallyOS: bedtime (set on wire-pod's robot page): he goes to his charger and sleeps. Not while someone is talking
+  // to him or a message is waiting, not in the first minutes after someone woke him, and only on the ground.
+  if( GetBEI().GetSleepTracker().IsBedtime() &&
+      !wokeRecently &&
+      !uic.IsAnyUserIntentPending() &&
+      !uic.IsAnyUserIntentActive() &&
+      ( WallyNotify::Front() == nullptr ) &&
+      ( GetBEI().GetRobotInfo().GetOffTreadsState() == OffTreadsState::OnTreads ) ) {
+    LOG_WARNING("BehaviorSleepCycle.Bedtime", "bedtime: going to sleep");
+    TransitionToCharger();
+    SendGoToSleepDasEvent(SleepReason::Sleepy);
+    return true;
+  }
+
   const bool alreadyAsleep = false;
   const bool isSleepy = GetBEI().GetSleepTracker().IsSleepy( alreadyAsleep );
   const bool lowStim = GetBEI().GetMoodManager().GetSimpleMood() == SimpleMoodType::LowStim;
@@ -816,6 +865,11 @@ bool BehaviorSleepCycle::GoToSleepIfNeeded()
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 bool BehaviorSleepCycle::WakeIfNeeded(const WakeReason& forReason)
 {
+  // WallyOS: between bedtime and wake-up time, sounds and the lights coming on don't wake him
+  if( ( forReason == WakeReason::Sound || forReason == WakeReason::LightsOn ) &&
+      GetBEI().GetSleepTracker().IsBedtime() ) {
+    return false;
+  }
   auto conditionIt = _iConfig.wakeConditions.find( forReason );
   if( ANKI_VERIFY( conditionIt != _iConfig.wakeConditions.end() &&
                    conditionIt->second != nullptr ,

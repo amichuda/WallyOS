@@ -19,10 +19,12 @@ import json, math, os, struct, subprocess, sys, tempfile, shutil, collections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-DIR = sys.argv[1]
-SCHEMA = sys.argv[2] if len(sys.argv) > 2 else os.path.join(REPO, "resources/config/cozmo_anim.fbs")
-if len(sys.argv) > 3:
-    FLATC = sys.argv[3]
+# also imported as a module (merge_anims.py compares clips with model_json / model_bin / diff)
+ARGS = sys.argv if __name__ == "__main__" else sys.argv[:1]
+DIR = ARGS[1] if len(ARGS) > 1 else None
+SCHEMA = ARGS[2] if len(ARGS) > 2 else os.path.join(REPO, "resources/config/cozmo_anim.fbs")
+if len(ARGS) > 3:
+    FLATC = ARGS[3]
 else:
     sys.path.insert(0, os.path.join(REPO, "project/buildScripts"))
     cwd = os.getcwd(); os.chdir(os.path.join(REPO, "project/buildScripts"))
