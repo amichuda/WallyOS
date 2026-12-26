@@ -942,7 +942,6 @@ EXCLUDE_PATTERNS       = */_build/* \
                          */tools/purgeDuplicateFaceFrames/* \
                          */tools/puzzles/* \
                          */tools/recognizeFaces/* \
-                         */tools/rsync/* \
                          */tools/scratch/* \
                          */tools/sdk/* \
                          */tools/sdk_devonly/* \

@@ -16,5 +16,4 @@ ANKI_BUILD_SHA=`git rev-parse --short HEAD`
 DEPLOYABLES_FILE="deployables_${ANKI_BUILD_SHA}.tar.gz"
 
 tar -pczf "_build/${DEPLOYABLES_FILE}" -C _build/staging Release \
-                                       -C ../../tools/ rsync \
-                                       -C ../project/victor/scripts victor_env.sh deploy.sh deploy_build_artifacts.sh
+                                       -C ../../project/victor/scripts victor_env.sh deploy.sh deploy_build_artifacts.sh

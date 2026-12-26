@@ -18,22 +18,18 @@ source ${SCRIPT_PATH}/victor_env.sh
 
 # Settings can be overridden through environment
 : ${VERBOSE:=0}
-: ${FORCE_RSYNC_BIN:=0}
 : ${FORCE_DEPLOY:=0}
 : ${IGNORE_COMPATIBILITY_MISMATCH:=0}
 : ${IGNORE_VERSION_MISMATCH:=0}
 : ${ANKI_BUILD_TYPE:="Release"}
 : ${INSTALL_ROOT:="/anki"}
 : ${DEVTOOLS_INSTALL_ROOT:="/anki-devtools"}
-: ${DEVICE_RSYNC_BIN_DIR:="${DEVTOOLS_INSTALL_ROOT}/bin"}
-: ${DEVICE_RSYNC_CONF_DIR:="/run/systemd/system"}
 
 function usage() {
   echo "$SCRIPT_NAME [OPTIONS]"
   echo "options:"
   echo "  -h                      print this message"
   echo "  -v                      print verbose output"
-  echo "  -r                      force-install rsync binary on robot"
   echo "  -f                      force rsync to (re)deploy all files"
   echo "  -i                      ignore compatibility mismatch. Do not use this. Update your robot/branch!"
   echo "  -b                      ignore version mismatch.  Do not use this.  Update your robot/branch!"
@@ -54,16 +50,13 @@ function logv() {
   fi
 }
 
-while getopts "hvrfibc:s:" opt; do
+while getopts "hvfibc:s:" opt; do
   case $opt in
     h)
       usage && exit 0
       ;;
     v)
       VERBOSE=1
-      ;;
-    r)
-      FORCE_RSYNC_BIN=1
       ;;
     f)
       FORCE_DEPLOY=1
@@ -101,7 +94,6 @@ echo "   INSTALL_ROOT: ${INSTALL_ROOT}"
 : ${PLATFORM_NAME:="vicos"}
 : ${LIB_INSTALL_PATH:="${INSTALL_ROOT}/lib"}
 : ${BIN_INSTALL_PATH:="${INSTALL_ROOT}/bin"}
-: ${RSYNC_BIN_DIR="${TOPLEVEL}/tools/rsync"}
 : ${STAGING_DIR:="${TOPLEVEL}/_build/staging/${ANKI_BUILD_TYPE}"}
 
 # Remount rootfs read-write if necessary
@@ -242,38 +234,8 @@ robot_sh mkdir -p "${INSTALL_ROOT}"
 robot_sh mkdir -p "${INSTALL_ROOT}/etc"
 robot_sh mkdir -p "${LIB_INSTALL_PATH}"
 robot_sh mkdir -p "${BIN_INSTALL_PATH}"
-robot_sh mkdir -p "${DEVICE_RSYNC_BIN_DIR}"
-
-# install rsync binary and config if needed
-logv "install rsync if necessary"
-set +e
-#robot_sh [ -f "$DEVICE_RSYNC_BIN_DIR/rsync.bin" ]
-#if [ $? -ne 0 ] || [ $FORCE_RSYNC_BIN -eq 1 ]; then
-#  echo "loading rsync to device"
-#  robot_cp ${RSYNC_BIN_DIR}/rsync.bin ${DEVICE_RSYNC_BIN_DIR}/rsync.bin
-#fi
-
-robot_sh [ -f "/etc/rsyncd-victor.conf" ]
-if [ $? -ne 0 ]; then
-
-robot_sh [ -f "$DEVICE_RSYNC_CONF_DIR/rsyncd.conf" ]
-if [ $? -ne 0 ] || [ $FORCE_RSYNC_BIN -eq 1 ]; then
-  echo "loading rsync config to device"
-  robot_cp ${RSYNC_BIN_DIR}/rsyncd.conf ${DEVICE_RSYNC_CONF_DIR}/rsyncd.conf
-fi
-
-robot_sh [ -f "$DEVICE_RSYNC_CONF_DIR/rsyncd.service" ]
-if [ $? -ne 0 ] || [ $FORCE_RSYNC_BIN -eq 1 ]; then
-  echo "loading rsyncd.service to device"
-  robot_cp ${RSYNC_BIN_DIR}/rsyncd.service ${DEVICE_RSYNC_CONF_DIR}/rsyncd.service
-  robot_sh "/bin/systemctl daemon-reload"
-fi
-fi
-set -e
-
-logv "starting rsync daemon"
-robot_sh "/bin/systemctl is-active rsyncd.service > /dev/null 2>&1\
-          || /bin/systemctl start rsyncd.service && sleep 0.5"
+# marks a developer install: update-engine doesn't auto-update over it (delete it to get updates again)
+robot_sh mkdir -p "${DEVTOOLS_INSTALL_ROOT}"
 
 pushd ${STAGING_DIR} > /dev/null 2>&1
 
@@ -289,15 +251,16 @@ fi
 
 logv "rsync"
 set +e
-rsync $RSYNC_ARGS \
-  ./anki/ rsync://${ANKI_ROBOT_HOST}:1873/anki_root/
+# WallyOS: over ssh rather than the robot's rsync daemon (rsync://...:1873/anki_root), with the same
+# options: the daemon took ~17 s just to compare the 18,000 files, ssh takes a few seconds, and no daemon
+# config has to be put on the robot. --chown needs the gid applied by root, which this ssh login is.
+# From gdh's victor-1.6-claude (https://gitlab.com/gdh/victor-1.6-claude, commit 4b023fa5), used with thanks.
+rsync $RSYNC_ARGS -e "ssh -o PubkeyAcceptedKeyTypes=+ssh-rsa" \
+  ./anki/ ${ANKI_ROBOT_USER}@${ANKI_ROBOT_HOST}:${INSTALL_ROOT}/
 RSYNC_RESULT=$?
 set -e
 
 popd > /dev/null 2>&1
-
-logv "stop rsync daemon"
-robot_sh "/bin/systemctl stop rsyncd"
 
 logv "finish deploy"
 
