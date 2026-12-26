@@ -8,7 +8,7 @@
  *              persistent/wally/eye_size; vic-anim picks it up within a second and draws every face that size.
  *              App intent intent_wally_setting ("key=value", from wire-pod's robot page): the WallyOS settings
  *              kept in persistent/wally/<key> (remote_log, count, net_name, speech_glow, question_len, button_press,
- *              light_pack, habitat, styles, sleep_times, scanlines, face_overlay, face_overlay_opacity; light_custom is
+ *              light_pack, habitat, styles, sleep_times, scanlines, face_overlay, face_overlay_opacity, startle_wait; light_custom is
  *              merged into light_custom.json). "update=now" is an action, not a setting: it starts a WallyOS update
  *              straight away (/anki/bin/wally-update.sh). See docs/wirepod-interface.md.
  **/
@@ -234,6 +234,12 @@ void BehaviorWallyScreen::ApplySetting(const std::string& keyValue)
     static const std::set<std::string> kOverlay = { "lesbian", "gay", "bi", "trans", "pan", "frog", "all", "galaxy",
                                                     "custom" };
     ok = (key == "scanlines") ? (kScan.count(value) > 0) : (kOverlay.count(value) > 0);
+  } else if( key == "startle_wait" ) {
+    // seconds he waits after an ordinary sudden sound before startling, in case it is the wake word: 0 to 3 in
+    // tenths ("1.2"); read by ReactToSound within 5 s
+    const float w = static_cast<float>(std::atof(value.c_str()));
+    ok = allOf("0123456789.") && value.size() <= 4 && std::count(value.begin(), value.end(), '.') <= 1 &&
+         value.front() != '.' && w >= 0.0f && w <= 3.0f;
   } else if( key == "face_overlay_opacity" ) {
     // percent, 10-100
     const int o = std::atoi(value.c_str());

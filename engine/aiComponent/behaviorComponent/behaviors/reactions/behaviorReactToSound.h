@@ -80,6 +80,10 @@ private:
   void SetTriggerDirection( MicDirectionIndex direction );
   void ClearTriggerDirection();
 
+  // WallyOS: still waiting to see whether the sound was the start of the wake word? (startle_wait setting)
+  bool IsWaitingForName() const;
+  float GetStartleWait_s() const;
+
   // callback function for sound reaction
   bool OnMicPowerSampleRecorded( double, MicDirectionConfidence, MicDirectionIndex );
 
@@ -120,10 +124,12 @@ private:
 
     std::string reactionBehaviorString;
     std::shared_ptr<BehaviorReactToMicDirection> reactionBehavior;
+    ICozmoBehaviorPtr voiceCommandBehavior;   // active while listening after the wake word
 
     float absolutePowerThreshold;
     float minPowerThreshold;
     MicDirectionConfidence confidenceThresholdAtMinPower;
+    bool waitForName;   // hold back from ordinary sounds for the startle_wait setting
 
     SoundReactorId  reactorId;
 
@@ -135,6 +141,11 @@ private:
   MicDirectionConfidence                _triggeredConfidence      = 0;
 
   EngineTimeStamp_t                     _triggerDetectedTime      = 0;
+  EngineTimeStamp_t                     _firstHeardTime           = 0;     // start of this burst of sound
+  bool                                  _isLoudBang               = false; // too loud to wait
+  bool                                  _wasListening             = false;
+  mutable float                         _startleWait_s            = 1.2f;
+  mutable float                         _nextStartleWaitRead_s    = 0.0f;
 };
 
 }

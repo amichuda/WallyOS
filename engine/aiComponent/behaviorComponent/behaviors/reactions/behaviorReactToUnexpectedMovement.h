@@ -37,6 +37,11 @@ private:
   void TransitionToProbe();
   void OnProbeFinished();
   void TransitionToAskForHelp();
+  // While asking for help: check whether it's free now, and if not go through the last round of
+  // escapes again. Happens when something nudges the robot, and every so often anyway.
+  void TryAgain(const char* why);
+  // Rocked off its treads for a moment while asking for help: a push, not a pick-up.
+  bool WasJustPushed() const;
   void AddKeepOutZone(UnexpectedMovementSide side);
 
   // Build escape manoeuvre number `index` (0-based). Returns nullptr past the last one.
@@ -61,6 +66,11 @@ private:
 
     bool lockTreadsDuringAnim = false;
     float keepOutDuration_sec = 0.f;
+
+    // While asking for help, try again this often, and when turned by this much (0 = don't).
+    float helpRetry_sec = 0.f;
+    float helpNudge_rad = 0.f;
+    float helpPush_sec = 0.f;
   };
 
   struct DynamicVariables {
@@ -73,9 +83,25 @@ private:
 
     Radians yawAtProbeStart_rad = Radians(0.f);
 
+    // Asking for help, since when, and the heading a nudge is measured from.
+    bool askingForHelp = false;
+    float helpStart_sec = 0.f;
+    bool nudged = false;
+    float nudgeRef_sec = -1.f;
+    Radians nudgeRefYaw_rad = Radians(0.f);
+    Radians yawBeforeNudge_rad = Radians(0.f);
+
+    UnexpectedMovementSide side = UnexpectedMovementSide::UNKNOWN;
+    bool leaveSpot = false;   // once free, move away from where it was stuck
+
     struct Persistent {
       size_t nextAttempt = 0;
       float lastEpisodeTime_sec = -1.f;
+      // Lifted off its treads while asking for help: when, and which ways it was trying.
+      float pushed_sec = -1.f;
+      UnexpectedMovementSide side = UnexpectedMovementSide::UNKNOWN;
+      float awaySign = 1.f;
+      float backOffSign = -1.f;
       Radians lastEpisodeYaw_rad = Radians(0.f);
     };
     Persistent persistent;
@@ -85,7 +111,7 @@ private:
   DynamicVariables _dVars;
 
 protected:
-  virtual bool WantsToBeActivatedBehavior() const override { return true; };
+  virtual bool WantsToBeActivatedBehavior() const override;
 
   virtual void GetBehaviorOperationModifiers(BehaviorOperationModifiers& modifiers) const override {
     modifiers.wantsToBeActivatedWhenCarryingObject = true;
@@ -99,6 +125,7 @@ protected:
   virtual void InitBehavior() override;
   virtual void OnBehaviorActivated() override;
   virtual void OnBehaviorDeactivated() override;
+  virtual void BehaviorUpdate() override;
 };
   
 }

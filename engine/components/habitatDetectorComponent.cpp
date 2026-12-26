@@ -73,6 +73,18 @@ namespace
   const float kWallyHomeTripGrace_s = 3.0f;   // lines still don't count this long after a home trip ends
   int   sWallyHomeTrips = 0;
   float sWallyHomeTripEnded_s = -1.0f;
+
+  // Edge stops that keep coming: a behaviour whose goal lies past the line tries again and again and
+  // stops at the line every time. Pause between back-offs, back away further after every 2 in a row,
+  // and after 6 in a row turn round and keep the bigger back-away for 2 minutes. Fitted to the edge
+  // from gdh's play-mat line-search fix in victor-1.6-claude (https://gitlab.com/gdh/victor-1.6-claude,
+  // commit 95bbb70f), used with thanks.
+  const float kWallyEdgeInARow_s = 10.0f;     // next edge stop this soon after the last one: in a row
+  const float kWallyEdgePause_s = 1.0f;       // pause after a back-off before another one
+  const float kWallyBackOffTime_s = 2.0f;     // a back-off takes about this long
+  const int   kWallyEdgeStopsToBackAway = 2;
+  const int   kWallyEdgeStopsToGiveUp = 6;
+  const float kWallyEdgeGiveUp_s = 120.0f;
   
   // minimum expected value to come out of the cliff sensor
   // when observing the grey surface of the habitat
@@ -220,13 +232,43 @@ void HabitatDetectorComponent::WallyBackOff(uint8_t flags)
   } else {
     turn_deg = sign * 90.0f;
   }
+  // stops in a row (see kWallyEdgeStopsToGiveUp)
+  const float now_s = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+  if(now_s < _wallyEdgeQuietUntil_s) {
+    // the last back-off is still running or pausing: the robot has stopped at the line by itself
+    return;
+  }
+  if(_wallyLastEdgeStop_s < 0.0f || (now_s - _wallyLastEdgeStop_s) > kWallyEdgeInARow_s) {
+    _wallyEdgeStopsInARow = 0;
+  }
+  _wallyLastEdgeStop_s = now_s;
+  ++_wallyEdgeStopsInARow;
+  const char* kind = "";
+  if(_wallyEdgeStopsInARow >= kWallyEdgeStopsToGiveUp) {
+    // give up on that way: turn round, and keep the bigger back-away for a while
+    kind = " (6 in a row: turn round)";
+    drive_mm = front ? -40.0f : (rear ? 40.0f : 0.0f);
+    turn_deg = sign * 180.0f;
+    _wallyEdgeStopsInARow = 0;
+    _wallyEdgeWideUntil_s = now_s + kWallyEdgeGiveUp_s;
+  } else if((_wallyEdgeStopsInARow % kWallyEdgeStopsToBackAway) == 0 || now_s < _wallyEdgeWideUntil_s) {
+    // back away further from the spot
+    kind = " (back away)";
+    if(front && !rear) {
+      drive_mm = -40.0f;
+    } else if(rear && !front) {
+      drive_mm = 40.0f;
+    }
+    turn_deg += ((turn_deg < 0.0f) ? -1.0f : 1.0f) * 45.0f;
+  }
+  _wallyEdgeQuietUntil_s = now_s + kWallyBackOffTime_s + kWallyEdgePause_s;
   if(turn_deg != 0.0f) {
     turn_deg += static_cast<float>( rng.RandDblInRange(-20.0, 20.0) );
   }
   const auto& raw = _robot->GetCliffSensorComponent().GetCliffDataRaw();
-  LOG_WARNING("WallyHabitat.Edge", "white %c%c%c%c, cliff [%u %u %u %u]: back off %.0f mm, turn %.0f deg",
+  LOG_WARNING("WallyHabitat.Edge", "white %c%c%c%c, cliff [%u %u %u %u]: back off %.0f mm, turn %.0f deg%s",
               fl ? 'L' : '-', fr ? 'R' : '-', bl ? 'l' : '-', br ? 'r' : '-',
-              raw[0], raw[1], raw[2], raw[3], drive_mm, turn_deg);
+              raw[0], raw[1], raw[2], raw[3], drive_mm, turn_deg, kind);
   // runs next to whatever the behaviour does next; it only borrows the wheels for about a second
   auto* backOff = new CompoundActionSequential();
   if(drive_mm != 0.0f) {
@@ -286,6 +328,9 @@ template<>
 void HabitatDetectorComponent::HandleMessage(const ExternalInterface::RobotOffTreadsStateChanged& msg)
 {
   _robotWasPutdownRecently = msg.treadsState == OffTreadsState::OnTreads;
+  // lifted: he may well be put down somewhere clear
+  _wallyEdgeStopsInARow = 0;
+  _wallyEdgeWideUntil_s = 0.0f;
 }
 
 

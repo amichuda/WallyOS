@@ -247,6 +247,11 @@ a picture shown inside his eyes (the overlays from WireOS: pride flags, a frog, 
 `GET http://<wire-pod>:8080/api-sdk/face_overlay_image?serial=<esn>` every 15 s with If-Modified-Since (a JPEG, at most
 256 KB, ideally 184x96; 404 = none) and keeps the newest. Within a second, no restart.
 
+**Wait before startling** (`features` has `startle_wait`, WallyOS 1.3.8): `startle_wait=<seconds>`, 0 to 3 in tenths
+(`1.2`), how long he waits after an ordinary sudden sound before he startles and turns to it, in case the sound is the
+start of "Hey Wally" (then he doesn't startle at all). `0` = no wait. Not set = 1.2. A loud bang still startles him at
+once. Within 5 s, no restart.
+
 **Report** (`wally_report`, existing): sent by the robot when a setting changes (within ~15 s) and every 5 min.
 New lines in the body:
 
@@ -258,6 +263,7 @@ styles=                                                             (empty = all
 sleep_times=                                                        (empty = not set)
 scanlines=                                                          (empty = normal)
 face_overlay=                                                       (empty = none)
+startle_wait=                                                       (empty = 1.2)
 face_overlay_opacity=                                               (empty = 80)
 update=idle
 light_custom={"streaming":{"color":"1FE3C3","pattern":"p040"}}     (compact JSON on one line, {} if none)

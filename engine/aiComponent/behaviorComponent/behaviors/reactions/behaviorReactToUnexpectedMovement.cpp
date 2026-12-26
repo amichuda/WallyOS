@@ -9,6 +9,8 @@
  * Copyright: Anki, Inc. 2016
  *
  * WallyOS: gentler escapes and keeping out of the stuck spot, from gdh / 1.6-claude (MR 2), used with thanks.
+ * Trying again when pushed while asking for help, also from gdh's victor-1.6-claude
+ * (https://gitlab.com/gdh/victor-1.6-claude, commit 331eea55), used with thanks.
  *
  **/
 
@@ -46,6 +48,25 @@ namespace {
   const char* kLockTreadsDuringAnimKey = "lockTreadsDuringAnim";
   // Mark the stuck spot as an obstacle for this long so the robot plans around it
   const char* kKeepOutDurationKey = "keepOutDuration_sec";
+  // While asking for help, try again after this long, and when the robot is turned this much
+  const char* kHelpRetryKey = "helpRetry_sec";
+  const char* kHelpNudgeKey = "helpNudge_deg";
+  // A push firm enough to rock the robot looks like being picked up. Back on its treads this soon
+  // after, it was a push: carry on freeing itself. (Also starts this behavior without a condition.)
+  const char* kHelpPushKey = "helpPush_sec";
+
+  // Being nudged while asking for help. The treads are locked then, so a change of heading means
+  // something moved the robot. The heading to compare with is renewed often, so that gyro drift
+  // doesn't add up to a "nudge"; the retry waits until the robot has been still for a moment,
+  // so as not to drive while it's still being pushed.
+  const float kNudgeSettle_sec = 2.f;       // after asking for help starts
+  const float kNudgeRenew_sec = 10.f;
+  const float kNudgeStill_sec = 1.f;
+  const float kNudgeStill_rad = DEG_TO_RAD(1.f);
+
+  // Free after a push: get away from the spot, or the next drive goes straight back into it.
+  const float kLeaveSpeed_mmps = 80.f;
+  const float kLeaveDuration_sec = 1.f;
 
   // Keep-out zone, in the robot's frame, on the side it got stuck: a bit wider than the
   // robot and a few cm deep, starting just past its bounding box.
@@ -129,7 +150,10 @@ void BehaviorReactToUnexpectedMovement::GetBehaviorJsonKeys(std::set<const char*
     kResumeAngleWindowKey,
     kEscapeRoundsKey,
     kLockTreadsDuringAnimKey,
-    kKeepOutDurationKey
+    kKeepOutDurationKey,
+    kHelpRetryKey,
+    kHelpNudgeKey,
+    kHelpPushKey
   };
   expectedKeys.insert( std::begin(list), std::end(list) );
 }
@@ -145,6 +169,11 @@ BehaviorReactToUnexpectedMovement::InstanceConfig::InstanceConfig(const Json::Va
   }
   JsonTools::GetValueOptional(config, kLockTreadsDuringAnimKey, lockTreadsDuringAnim);
   JsonTools::GetValueOptional(config, kKeepOutDurationKey, keepOutDuration_sec);
+  JsonTools::GetValueOptional(config, kHelpRetryKey, helpRetry_sec);
+  float helpNudge_deg = 0.f;
+  JsonTools::GetValueOptional(config, kHelpNudgeKey, helpNudge_deg);
+  helpNudge_rad = DEG_TO_RAD(helpNudge_deg);
+  JsonTools::GetValueOptional(config, kHelpPushKey, helpPush_sec);
 }
 
 BehaviorReactToUnexpectedMovement::BehaviorReactToUnexpectedMovement(const Json::Value& config)
@@ -171,11 +200,38 @@ void BehaviorReactToUnexpectedMovement::InitBehavior()
               BehaviorIDToString(kAskForHelpBehaviorID));
 }
 
+bool BehaviorReactToUnexpectedMovement::WantsToBeActivatedBehavior() const
+{
+  if (_iConfig.helpPush_sec <= 0.f) {
+    return true;  // the condition in the config decides
+  }
+  return GetBEI().GetMovementComponent().IsUnexpectedMovementDetected() || WasJustPushed();
+}
+
+bool BehaviorReactToUnexpectedMovement::WasJustPushed() const
+{
+  const auto& p = _dVars.persistent;
+  return (p.pushed_sec >= 0.f) &&
+         (BaseStationTimer::getInstance()->GetCurrentTimeInSeconds() - p.pushed_sec < _iConfig.helpPush_sec);
+}
+
 void BehaviorReactToUnexpectedMovement::OnBehaviorActivated()
 {
+  const bool pushed = WasJustPushed();
   const auto persistent = _dVars.persistent;
   _dVars = DynamicVariables();
   _dVars.persistent = persistent;
+  _dVars.persistent.pushed_sec = -1.f;
+
+  if (pushed) {
+    _dVars.side = persistent.side;
+    _dVars.awaySign = persistent.awaySign;
+    _dVars.backOffSign = persistent.backOffSign;
+    LOG_WARNING("BehaviorReactToUnexpectedMovement.PushedOffTreads",
+                "rocked while asking for help: carrying on, to the %s", _dVars.awaySign > 0.f ? "left" : "right");
+    TryAgain("pushed");
+    return;
+  }
 
   if(GetBEI().HasMoodManager()){
     auto& moodManager = GetBEI().GetMoodManager();
@@ -208,6 +264,7 @@ void BehaviorReactToUnexpectedMovement::OnBehaviorActivated()
     default: _dVars.awaySign = (rng.RandDbl() < 0.5) ? 1.f : -1.f; break;
   }
   _dVars.backOffSign = (side == UnexpectedMovementSide::BACK) ? 1.f : -1.f;
+  _dVars.side = side;
 
   // Mark the spot so the robot doesn't drive straight back into it once free.
   if (_iConfig.keepOutDuration_sec > 0.f) {
@@ -253,6 +310,14 @@ void BehaviorReactToUnexpectedMovement::OnBehaviorDeactivated()
 {
   LOG_WARNING("BehaviorReactToUnexpectedMovement.OnBehaviorDeactivated",
               "Stopped with next escape %zu", _dVars.persistent.nextAttempt + 1);
+  if (_dVars.askingForHelp && (GetBEI().GetOffTreadsState() != OffTreadsState::OnTreads)) {
+    // Picked up, or only pushed? How soon it's back on its treads will tell: see WasJustPushed()
+    auto& p = _dVars.persistent;
+    p.pushed_sec = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+    p.side = _dVars.side;
+    p.awaySign = _dVars.awaySign;
+    p.backOffSign = _dVars.backOffSign;
+  }
   // Remember when this episode ended so a quick re-stuck resumes the escalation.
   _dVars.persistent.lastEpisodeTime_sec = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
 }
@@ -412,6 +477,13 @@ void BehaviorReactToUnexpectedMovement::OnProbeFinished()
   const bool free = turned_rad > kProbeMinTurn_rad;
   LOG_WARNING("BehaviorReactToUnexpectedMovement.Probe", "After escape %zu: turned %.1f deg -> %s",
            _dVars.persistent.nextAttempt, RAD_TO_DEG(turned_rad), free ? "free" : "still stuck");
+  if (free && _dVars.leaveSpot) {
+    LOG_WARNING("BehaviorReactToUnexpectedMovement.Leaving", "moving %s, away from the spot",
+                _dVars.backOffSign > 0.f ? "forward" : "back");
+    _dVars.leaveSpot = false;
+    DelegateIfInControl(Straight(_dVars.backOffSign * kLeaveSpeed_mmps, kLeaveDuration_sec));
+    return;
+  }
   if (free) {
     // Done. If we get stuck again right here soon, the next episode resumes from here.
     return;
@@ -425,9 +497,88 @@ void BehaviorReactToUnexpectedMovement::TransitionToAskForHelp()
            "All %zu escape attempts failed, delegating to %s", NumEscapeAttempts(),
            _iConfig.askForHelpBehavior ? _iConfig.askForHelpBehavior->GetDebugLabel().c_str() : "(none)");
   _dVars.persistent.nextAttempt = 0;
-  if (_iConfig.askForHelpBehavior && _iConfig.askForHelpBehavior->WantsToBeActivated()) {
-    DelegateIfInControl(_iConfig.askForHelpBehavior.get());
+  if (_iConfig.askForHelpBehavior && _iConfig.askForHelpBehavior->WantsToBeActivated() &&
+      DelegateIfInControl(_iConfig.askForHelpBehavior.get())) {
+    _dVars.askingForHelp = true;
+    _dVars.helpStart_sec = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+    _dVars.nudgeRef_sec = -1.f;
+    _dVars.nudged = false;
   }
+}
+
+void BehaviorReactToUnexpectedMovement::BehaviorUpdate()
+{
+  if (!IsActivated() || !_dVars.askingForHelp) {
+    return;
+  }
+  // Picked up: asking for help ends by itself.
+  if (GetBEI().GetRobotInfo().IsPickedUp()) {
+    _dVars.nudgeRef_sec = -1.f;
+    _dVars.nudged = false;
+    return;
+  }
+
+  const float now_sec = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+  const float asking_sec = now_sec - _dVars.helpStart_sec;
+  if (asking_sec < kNudgeSettle_sec) {
+    return;
+  }
+
+  if (_iConfig.helpNudge_rad > 0.f) {
+    const Radians yaw = GetBEI().GetRobotInfo().GetPose().GetRotation().GetAngleAroundZaxis();
+    const float turned_rad = (_dVars.nudgeRef_sec < 0.f) ? 0.f
+                           : std::fabs((yaw - _dVars.nudgeRefYaw_rad).ToFloat());
+    if (_dVars.nudged) {
+      // The reference is now the last heading it moved from: wait until it stays put.
+      if (turned_rad > kNudgeStill_rad) {
+        _dVars.nudgeRefYaw_rad = yaw;
+        _dVars.nudgeRef_sec = now_sec;
+      } else if (now_sec - _dVars.nudgeRef_sec > kNudgeStill_sec) {
+        // Carry on the way it was pushed: turning back would undo what the nudge achieved.
+        const float pushed_rad = (yaw - _dVars.yawBeforeNudge_rad).ToFloat();
+        _dVars.awaySign = (pushed_rad >= 0.f) ? 1.f : -1.f;
+        LOG_WARNING("BehaviorReactToUnexpectedMovement.Pushed", "turned %.1f deg in all, carrying on to the %s",
+                    RAD_TO_DEG(pushed_rad), _dVars.awaySign > 0.f ? "left" : "right");
+        TryAgain("nudged");
+        return;
+      }
+    } else if (turned_rad > _iConfig.helpNudge_rad) {
+      LOG_WARNING("BehaviorReactToUnexpectedMovement.Nudged", "turned %.1f deg while asking for help",
+                  RAD_TO_DEG(turned_rad));
+      _dVars.awaySign = ((yaw - _dVars.nudgeRefYaw_rad).ToFloat() >= 0.f) ? 1.f : -1.f;
+      _dVars.nudged = true;
+      _dVars.yawBeforeNudge_rad = _dVars.nudgeRefYaw_rad;
+      _dVars.nudgeRefYaw_rad = yaw;
+      _dVars.nudgeRef_sec = now_sec;
+    } else if (_dVars.nudgeRef_sec < 0.f || now_sec - _dVars.nudgeRef_sec > kNudgeRenew_sec) {
+      _dVars.nudgeRefYaw_rad = yaw;
+      _dVars.nudgeRef_sec = now_sec;
+    }
+  }
+
+  if (_iConfig.helpRetry_sec > 0.f && asking_sec > _iConfig.helpRetry_sec && !_dVars.nudged) {
+    _dVars.awaySign = -_dVars.awaySign;   // steer the other way from last time
+    TryAgain("been a while");
+  }
+}
+
+void BehaviorReactToUnexpectedMovement::TryAgain(const char* why)
+{
+  LOG_WARNING("BehaviorReactToUnexpectedMovement.TryAgain", "%s, after asking for help for %.0f s", why,
+              (_dVars.helpStart_sec > 0.f) ?
+                BaseStationTimer::getInstance()->GetCurrentTimeInSeconds() - _dVars.helpStart_sec : 0.f);
+  _dVars.askingForHelp = false;
+  CancelDelegates(false);
+  _dVars.leaveSpot = true;
+  // The zone from when it got stuck may have run out, or gone with the map if it was rocked.
+  if (_iConfig.keepOutDuration_sec > 0.f) {
+    AddKeepOutZone(_dVars.side);
+  }
+  // Just the last, most determined round. First check whether it can turn: a nudge may have been
+  // all it needed.
+  _dVars.persistent.nextAttempt = NumEscapeAttempts() - kNumEscapeMoves;
+  // Give whoever pushed it a moment to let go.
+  DelegateIfInControl(Pause(kNudgeStill_sec), &BehaviorReactToUnexpectedMovement::TransitionToProbe);
 }
 
 }

@@ -25,7 +25,12 @@
   // instead of driving straight back into it.
   "keepOutDuration_sec": 180.0,
 
-  "wantsToBeActivatedCondition": {
-    "conditionType": "UnexpectedMovement"
-  }
+  // While asking for help, go through the last round of escapes again this often, and as soon
+  // as something (another robot, say) has turned it by this much. (gdh / 1.6-claude)
+  "helpRetry_sec": 180.0,
+  "helpNudge_deg": 4.0,
+  // A firmer push rocks it off its treads, which looks like being picked up. Back down within this
+  // time it was a push, so it carries on freeing itself. With this set the behavior starts for an
+  // unexpected movement or such a push, so there is no wantsToBeActivatedCondition here.
+  "helpPush_sec": 3.0
 }

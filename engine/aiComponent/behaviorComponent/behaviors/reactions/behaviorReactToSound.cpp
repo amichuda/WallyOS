@@ -34,6 +34,8 @@
 #include "util/logging/logging.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 
 #define PRINT_DEBUG( format, ... ) \
@@ -54,6 +56,16 @@ namespace
   const char* const kAbsolutePowerThresholdKey          = "micAbsolutePowerThreshold";
   const char* const kMinPowerThresholdKey               = "micMinPowerThreshold";
   const char* const kConfidenceThresholdAtMinPowerKey   = "micConfidenceThresholdAtMinPower";
+  const char* const kWaitForNameKey                     = "waitForName";
+
+  // WallyOS: wait before startling, from gdh's victor-1.6-claude (https://gitlab.com/gdh/victor-1.6-claude,
+  // commit 02e515a5), used with thanks. The startle turns him while someone is still saying "Hey Wally", and the
+  // motor noise beside the microphones hides the rest. So an ordinary sudden sound waits this long; if it turns out
+  // to be the wake word, the startle is dropped. A loud bang still startles at once.
+  // Setting startle_wait (wire-pod robot page): seconds, 0 to 3, 0 = no wait; not set = 1.2.
+  const char* const kStartleWaitFile                    = "/data/data/com.anki.victor/persistent/wally/startle_wait";
+  const float kStartleWaitDefault_s                     = 1.2f;
+  const float kStartleWaitReadPeriod_s                  = 5.0f;
   
   // Time (ms) threshold for considering the lift to have recently been moving.
   // Used for filtering out slamming noises from the lift when Vector lowers it to the ground.
@@ -65,6 +77,7 @@ BehaviorReactToSound::InstanceConfig::InstanceConfig()
   : absolutePowerThreshold(0.f)
   , minPowerThreshold(0.f)
   , confidenceThresholdAtMinPower(0)
+  , waitForName(false)
   , reactorId( kInvalidSoundReactorId )
 {
 
@@ -80,6 +93,8 @@ BehaviorReactToSound::BehaviorReactToSound( const Json::Value& config ) :
   _iVars.minPowerThreshold = JsonTools::ParseFloat( config, kMinPowerThresholdKey, debugKey);
   _iVars.confidenceThresholdAtMinPower = JsonTools::ParseUInt32( config, kConfidenceThresholdAtMinPowerKey, debugKey);
 
+  _iVars.waitForName = config.get( kWaitForNameKey, false ).asBool();
+
   // get the reaction behavior
   _iVars.reactionBehaviorString = JsonTools::ParseString( config, kMicDirectionReactionBehavior, "BehaviorReactToSound" );
 }
@@ -87,6 +102,8 @@ BehaviorReactToSound::BehaviorReactToSound( const Json::Value& config ) :
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 void BehaviorReactToSound::InitBehavior()
 {
+  _iVars.voiceCommandBehavior = GetBEI().GetBehaviorContainer().FindBehaviorByID( BEHAVIOR_ID(TriggerWordDetected) );
+
   BehaviorID reactionId;
   if ( BehaviorTypesWrapper::BehaviorIDFromString( _iVars.reactionBehaviorString, reactionId ) )
   {
@@ -116,7 +133,8 @@ void BehaviorReactToSound::GetBehaviorJsonKeys(std::set<const char*>& expectedKe
     kMicDirectionReactionBehavior,
     kAbsolutePowerThresholdKey,
     kMinPowerThresholdKey,
-    kConfidenceThresholdAtMinPowerKey
+    kConfidenceThresholdAtMinPowerKey,
+    kWaitForNameKey
   };
   expectedKeys.insert( std::begin(list), std::end(list) );
 }
@@ -134,7 +152,7 @@ bool BehaviorReactToSound::WantsToBeActivatedBehavior() const
   const auto& uic = GetBehaviorComp<UserIntentComponent>();
   const bool intentPending = uic.IsAnyUserIntentPending();
   
-  return (!intentPending) && _iVars.reactionBehavior->WantsToBeActivatedBehavior();
+  return (!intentPending) && !IsWaitingForName() && _iVars.reactionBehavior->WantsToBeActivatedBehavior();
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -179,10 +197,34 @@ void BehaviorReactToSound::BehaviorUpdate()
   // if we're active, it means we're responding to sound
   // if we're not active, it means we're listing for sound in order to activate us
   // let's clear out any triggers we haven't responded to in the specified amount of time
+  // (the wake word behaviour may already have taken the trigger word this tick, so look at it, not just the flag)
+  const bool isListening = ( _iVars.voiceCommandBehavior != nullptr && _iVars.voiceCommandBehavior->IsActivated() ) ||
+                           GetBehaviorComp<UserIntentComponent>().IsTriggerWordPending();
   if ( !IsActivated() )
   {
     if ( kInvalidMicDirectionIndex != _triggeredDirection )
     {
+      if ( _iVars.waitForName && isListening )
+      {
+        if ( !_wasListening )
+        {
+          LOG_WARNING( "BehaviorReactToSound.StartleDropped", "the sudden sound was the wake word (%u ms after it began)",
+                       static_cast<uint32_t>( GetCurrentTimeMS() - _firstHeardTime ) );
+        }
+        ClearTriggerDirection();
+      }
+    }
+
+    if ( kInvalidMicDirectionIndex != _triggeredDirection )
+    {
+      // the time to respond starts when the wait for the wake word is over
+      if ( IsWaitingForName() )
+      {
+        _triggerDetectedTime = GetCurrentTimeMS();
+        _wasListening = isListening;
+        return;
+      }
+
       const EngineTimeStamp_t currentTime = GetCurrentTimeMS();
       const TimeStamp_t reactionTime = static_cast<TimeStamp_t>( kRTS_MaxReactionTime_s * 1000.f );
       if ( currentTime >= ( _triggerDetectedTime + reactionTime ) )
@@ -192,6 +234,7 @@ void BehaviorReactToSound::BehaviorUpdate()
       }
     }
   }
+  _wasListening = isListening;
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -199,6 +242,13 @@ void BehaviorReactToSound::SetTriggerDirection( MicDirectionIndex direction )
 {
   if ( kInvalidMicDirectionIndex != direction )
   {
+    if ( kInvalidMicDirectionIndex == _triggeredDirection )
+    {
+      // later sounds in the same burst don't restart the wait
+      _firstHeardTime = GetCurrentTimeMS();
+      _isLoudBang = false;
+    }
+    _isLoudBang |= ( _triggeredMicPower >= _iVars.absolutePowerThreshold );
     _triggeredDirection = direction;
     _triggerDetectedTime = GetCurrentTimeMS();
 
@@ -215,6 +265,44 @@ void BehaviorReactToSound::ClearTriggerDirection()
 {
   _triggeredDirection = kInvalidMicDirectionIndex;
   _iVars.reactionBehavior->ClearReactDirection();
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+float BehaviorReactToSound::GetStartleWait_s() const
+{
+  const float now_s = BaseStationTimer::getInstance()->GetCurrentTimeInSeconds();
+  if ( now_s >= _nextStartleWaitRead_s )
+  {
+    _nextStartleWaitRead_s = now_s + kStartleWaitReadPeriod_s;
+    float wait_s = kStartleWaitDefault_s;
+    if ( FILE* f = fopen( kStartleWaitFile, "r" ) )
+    {
+      char buf[16] = {0};
+      if ( fgets( buf, sizeof(buf), f ) != nullptr )
+      {
+        const float v = static_cast<float>( atof( buf ) );
+        if ( v >= 0.0f && v <= 3.0f )
+        {
+          wait_s = v;
+        }
+      }
+      fclose( f );
+    }
+    _startleWait_s = wait_s;
+  }
+  return _startleWait_s;
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+bool BehaviorReactToSound::IsWaitingForName() const
+{
+  if ( !_iVars.waitForName || IsActivated() || _isLoudBang || ( kInvalidMicDirectionIndex == _triggeredDirection ) )
+  {
+    return false;
+  }
+
+  const EngineTimeStamp_t wait_ms = static_cast<EngineTimeStamp_t>( GetStartleWait_s() * 1000.f );
+  return GetCurrentTimeMS() < ( _firstHeardTime + wait_ms );
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -261,6 +349,14 @@ bool BehaviorReactToSound::OnMicPowerSampleRecorded( double power, MicDirectionC
     // + power is above a lower threshold (kRTS_MinPowerThreshold) AND our confidence is above a threshold (kRTS_ConfidenceThresholdAtMinPower)
     if ( powerThresholdReached || ( powerConfidenceThresholdReached && confidenceThresholdReached ) )
     {
+      // a sound we're waiting on has grown into a bang: stop waiting, wherever it comes from
+      if ( powerThresholdReached && IsWaitingForName() )
+      {
+        _isLoudBang = true;
+        _triggeredMicPower = power;
+        return true;
+      }
+
       if ( CanReactToDirection( direction ) )
       {
         OnValidSoundDetected( direction, power, confidence );
