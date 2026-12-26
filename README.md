@@ -47,9 +47,9 @@ setup page, update system and Home Assistant integration. Everything below is wh
 
 Works on **any Vector**: the [setup page](https://bornaradusin.github.io/WallyOS/setup/) unlocks him if needed and installs WallyOS. You also need a voice server such as wire-pod. See the [wiki](https://github.com/bornaradusin/WallyOS/wiki) for the full feature list, requirements and installation instructions.
 
-## Ideas welcome
+## Community
 
-Have an idea for something new Wally could do? [Open an issue](https://github.com/bornaradusin/WallyOS/issues/new) and describe it. Feature ideas, new behaviours and bug reports are all welcome.
+Join the [Discussions](https://github.com/bornaradusin/WallyOS/discussions): suggest and vote on [ideas](https://github.com/bornaradusin/WallyOS/discussions/categories/ideas), ask [questions](https://github.com/bornaradusin/WallyOS/discussions/categories/q-a) and [show off your robot](https://github.com/bornaradusin/WallyOS/discussions/categories/show-and-tell). New releases are announced there too. Something broken? [Report a bug](https://github.com/bornaradusin/WallyOS/issues/new/choose).
 
 ## Robot count
 

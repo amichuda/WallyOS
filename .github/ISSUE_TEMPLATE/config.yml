@@ -1,1 +1,11 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Suggest an idea
+    url: https://github.com/bornaradusin/WallyOS/discussions/new?category=ideas
+    about: Ideas for new behaviours, games, sounds or settings. Others can vote on them.
+  - name: Ask a question
+    url: https://github.com/bornaradusin/WallyOS/discussions/new?category=q-a
+    about: Help with setup, wire-pod or anything that isn't a bug.
+  - name: Show your robot
+    url: https://github.com/bornaradusin/WallyOS/discussions/new?category=show-and-tell
+    about: Photos, videos and fun things he did.

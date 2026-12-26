@@ -1,0 +1,11 @@
+body:
+  - type: markdown
+    attributes:
+      value: Show off your robot! Photos, videos, custom face overlays, light setups, anything fun he did.
+  - type: textarea
+    id: show
+    attributes:
+      label: What are you showing?
+      description: Drag photos or videos in here.
+    validations:
+      required: true

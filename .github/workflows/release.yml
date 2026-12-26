@@ -220,4 +220,4 @@ jobs:
           # what's new from wallyos/release-notes/<version>.md, with the shared Install section (wallyos/ci/release-notes.md)
           sh wire-os-victor/wallyos/ci/make_notes.sh "$V" "$GITHUB_REPOSITORY" > notes.md
           gh release create "v$V" "wallyos-$V.ota" SHA256SUMS -R "$GITHUB_REPOSITORY" --draft \
-            --verify-tag --title "WallyOS $V" --notes-file notes.md
+            --verify-tag --title "WallyOS $V" --notes-file notes.md --discussion-category Announcements

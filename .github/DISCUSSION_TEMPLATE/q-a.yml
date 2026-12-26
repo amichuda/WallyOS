@@ -1,0 +1,21 @@
+body:
+  - type: markdown
+    attributes:
+      value: Ask anything about WallyOS, wire-pod or setting up your robot. If something is clearly broken, a [bug report](https://github.com/bornaradusin/WallyOS/issues/new/choose) is better.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: input
+    id: wallyos
+    attributes:
+      label: WallyOS version
+      description: Shown on the robot's page in wire-pod.
+      placeholder: "1.3.6"
+  - type: input
+    id: wirepod
+    attributes:
+      label: wire-pod version
+      placeholder: "1.2.5"

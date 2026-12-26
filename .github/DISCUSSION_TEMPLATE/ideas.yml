@@ -1,11 +1,9 @@
-name: Feature idea
-description: Suggest something new for Wally to do
 title: "Idea: "
 labels: ["idea"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for the idea! Please check the existing issues first, in case someone already suggested it.
+      value: Thanks for the idea! Have a look at the existing ideas first and give a thumbs up to the ones you'd like, so the popular ones get done first.
   - type: textarea
     id: idea
     attributes:
