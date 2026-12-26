@@ -8,7 +8,9 @@
 #   - vitals: one line a minute in his log (CPU, memory, temperatures, battery)
 #   - crash note: a line in his log when a new crash dump is written (the dump itself stays on the robot)
 #   - robot count: once a day, an anonymous "I'm running WallyOS" ping (always on)
-#   - settings report: the settings saved here, sent to the wire-pod on the local network for its robot page
+#   - settings report: the settings saved here, sent to the wire-pod on the local network for its robot page,
+#     with the state of a WallyOS update started by wire-pod's "Update now" (wally-update.sh)
+#   - custom face overlay: the picture uploaded in wire-pod, fetched while the face overlay setting is custom
 #   - state report: asleep, battery, CPU and head temperature for wire-pod's Home Assistant sensors (docs/wirepod-interface.md)
 # Settings are files in persistent/wally/, written by the engine when wire-pod's robot page changes them
 # (remote log, vitals and stuck-recovery ideas from gdh / 1.6-claude).
@@ -144,6 +146,63 @@ robot_count() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# WallyOS update state for wire-pod's robot page: idle, checking, downloading:<percent>, ready (installed, restart to
+# finish), blocked:<devtools|user|system>, error:<code> <text>. "Update now" runs wally-update.sh, which writes
+# /tmp/wally_update_state; update-engine keeps its progress in /run/update-engine.
+update_state() {
+  U=/run/update-engine
+  if [ -s "$U/done" ]; then echo ready; return; fi
+  asked=0 what="" detail=""
+  [ -f /tmp/wally_update_state ] && read -r asked what detail < /tmp/wally_update_state   # time state [detail]
+  case "$asked" in ''|*[!0-9]*) asked=0 ;; esac
+  if systemctl -q is-active update-engine.service; then
+    if [ "$(cat "$U/phase" 2> /dev/null)" = download ]; then
+      exp=$(cat "$U/expected-size" 2> /dev/null); got=$(cat "$U/progress" 2> /dev/null)
+      case "$exp$got" in ''|*[!0-9]*) echo downloading:0; return ;; esac
+      [ "$exp" -gt 0 ] && echo "downloading:$(( got * 100 / exp ))" || echo downloading:0
+      return
+    fi
+    # just started by "Update now" (it skips the wait); the hourly check's random wait is not shown
+    [ "$what" = started ] && [ $(( $(date +%s) - asked )) -lt 300 ] && { echo checking; return; }
+    echo idle; return
+  fi
+  case "$what" in
+    blocked) echo "blocked:$detail"; return ;;
+    error) echo "error:$detail" | tr -d '<>"'"'"'&' | cut -c1-60; return ;;
+    started)
+      # the run "Update now" started has ended (its exit code is newer than the request)
+      if [ -f "$U/exit_code" ] && [ "$(stat -c %Y "$U/exit_code")" -ge "$asked" ]; then
+        code=$(cat "$U/exit_code"); err=$(head -c 40 "$U/error" 2> /dev/null | tr -d '\r\n')
+        [ "$code" = 0 ] && { echo idle; return; }
+        echo "error:$code $err" | tr -d '<>"'"'"'&' | cut -c1-60
+        return
+      fi
+      [ $(( $(date +%s) - asked )) -lt 120 ] && { echo checking; return; }   # still starting
+      ;;
+  esac
+  echo idle
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# custom face overlay: while the face overlay setting is "custom", fetch the picture uploaded in wire-pod (a JPEG:
+# starts with FF D8 FF, at most 256 KB) into /data/data/customFaceOverlay.jpg when wire-pod has a newer one; vic-anim
+# reloads it
+overlay_fetch() {
+  [ "$(get face_overlay)" = custom ] || return
+  host=$(wirepod_host); [ -n "$host" ] || return
+  esn=$(/bin/emr-cat e 2> /dev/null)
+  dst=/data/data/customFaceOverlay.jpg tmp=/data/data/customFaceOverlay.jpg.new
+  set --
+  [ -f "$dst" ] && set -- -z "$dst"
+  code=$(curl -s -m 10 --max-filesize 262144 "$@" -o "$tmp" -w '%{http_code}' \
+         "http://$host:8080/api-sdk/face_overlay_image?serial=$esn" 2> /dev/null)
+  if [ "$code" = 200 ] && [ -s "$tmp" ] && [ "$(head -c 3 "$tmp" | od -b | head -n 1 | tr -s ' ' | cut -d' ' -f2-4)" = "377 330 377" ]; then
+    chmod 644 "$tmp" && mv -f "$tmp" "$dst" && say "custom face overlay updated"
+  fi
+  rm -f "$tmp"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 # settings report: tells wire-pod what is saved here, so its robot page shows the real values. Sent when something
 # changes and every 5 minutes, only to a wire-pod on the local network (a .local name or an address), port 8080.
 report_settings() {
@@ -160,10 +219,14 @@ light_pack=$(get light_pack)
 habitat=$(get habitat)
 styles=$(get styles)
 sleep_times=$(get sleep_times)
+scanlines=$(get scanlines)
+face_overlay=$(get face_overlay)
+face_overlay_opacity=$(get face_overlay_opacity)
+update=$(update_state)
 light_custom=$([ -f "$P/light_custom.json" ] && tr -d '\r\n' < "$P/light_custom.json" || echo '{}')
 version=$(cat /etc/wallyos-version 2> /dev/null)
 os_version=$(cat /etc/os-version 2> /dev/null)
-features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power"
+features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power,update,scanlines,face_overlay"
   host=$(wirepod_host); [ -n "$host" ] || return
   sum=$(printf '%s' "$b" | sha256sum | cut -c1-12)
   now=$(date +%s)
@@ -245,6 +308,7 @@ tick=0
 while :; do
   apply_name
   remote_log
+  overlay_fetch
   report_settings
   state_report
   if [ $(( tick % 4 )) = 0 ]; then

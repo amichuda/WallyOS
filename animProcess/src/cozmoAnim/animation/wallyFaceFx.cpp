@@ -9,6 +9,7 @@
 #include "cozmoAnim/animation/wallyLetterFont.h"
 
 #include "cannedAnimLib/proceduralFace/proceduralFace.h"
+#include "cannedAnimLib/proceduralFace/proceduralFaceDrawer.h"
 #include "coretech/common/engine/colorRGBA.h"
 #include "coretech/common/shared/math/point.h"
 #include "coretech/common/shared/math/rect.h"
@@ -19,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <dirent.h>
 #include <mutex>
 #include <sys/stat.h>
@@ -75,14 +77,14 @@ u64 NowMs()
 }
 
 // brightness of row i after his scanlines (same rules as ProceduralFaceDrawer: DrawEye darkens even rows by
-// the opacity, ApplyScanlines scales rows with bit 1 set)
+// the opacity, ApplyScanlines scales rows with bit 1 set; both follow the scan lines setting)
 float RowGain(int i, float op)
 {
+  const float k = ProceduralFaceDrawer::GetWallyScanlineStrength();
   float g = 1.f;
-  if(op > 0.f && (i % 2 == 0)) { g *= (1.f - op); }
+  if(op > 0.f && (i % 2 == 0)) { g *= (1.f - std::min(1.f, op * k)); }
   if((i & 2) != 0) {
-    if(op <= 0.f) { g = 0.f; }
-    else if(op < 1.f) { g *= op; }
+    g *= ProceduralFaceDrawer::WallyScanlineGain(op <= 0.f ? 0.f : std::min(1.f, op));
   }
   return g;
 }
@@ -1299,6 +1301,72 @@ f32 EyeSize()
     s_size = size;
   }
   return s_size;
+}
+
+namespace {
+// one line of a persistent/wally file ("" when there is none)
+std::string ReadSetting(const char* name)
+{
+  std::string v;
+  const std::string path = std::string("/data/data/com.anki.victor/persistent/wally/") + name;
+  if( FILE* fp = fopen(path.c_str(), "r") ) {
+    char buf[32] = {0};
+    if( fgets(buf, sizeof(buf), fp) != nullptr ) { v = buf; }
+    fclose(fp);
+  }
+  v.erase(v.find_last_not_of(" \t\r\n") + 1);
+  return v;
+}
+} // namespace
+
+void ApplyFaceSettings()
+{
+  static u64 s_checked_ms = 0;
+  static f32 s_strength = -1.f;
+  static int s_overlay = -2;          // -2: not read yet
+  static int s_opacity = -1;
+  static time_t s_customMtime = 0;
+  const u64 now = NowMs();
+  if( s_checked_ms != 0 && now - s_checked_ms < 1000 ) { return; }
+  s_checked_ms = now;
+
+  // scan lines: off / faint / light / normal (no file = normal = his usual look)
+  const std::string sl = ReadSetting("scanlines");
+  f32 strength = 1.f;
+  if( sl == "off" )        { strength = 0.f; }
+  else if( sl == "faint" ) { strength = 0.35f; }
+  else if( sl == "light" ) { strength = 0.65f; }
+  if( strength != s_strength ) {
+    if( s_strength >= 0.f || strength != 1.f ) { LOG_WARNING("WallyFaceFx.Scanlines", "scan lines %.2f", strength); }
+    s_strength = strength;
+    ProceduralFaceDrawer::SetWallyScanlineStrength(strength);
+  }
+
+  // face overlay: none (no file) / one of the shipped pictures / custom, and its opacity (10-100, default 80)
+  static const char* kOverlays[9] = { "lesbian", "gay", "bi", "trans", "pan", "frog", "all", "galaxy", "custom" };
+  const std::string ov = ReadSetting("face_overlay");
+  int overlay = -1;
+  for( int i = 0; i < 9; ++i ) {
+    if( ov == kOverlays[i] ) { overlay = i; }
+  }
+  const std::string op = ReadSetting("face_overlay_opacity");
+  int opacity = op.empty() ? 80 : std::atoi(op.c_str());
+  if( opacity < 10 || opacity > 100 ) { opacity = 80; }
+  time_t customMtime = 0;
+  if( overlay == 8 ) {
+    struct stat st;
+    if( stat("/data/data/customFaceOverlay.jpg", &st) == 0 ) { customMtime = st.st_mtime; }
+  }
+  if( overlay != s_overlay || opacity != s_opacity || customMtime != s_customMtime ) {
+    // the first read with nothing set leaves the console switches alone (as before)
+    if( s_overlay != -2 || overlay >= 0 ) {
+      ProceduralFaceDrawer::SetWallyFaceOverlay(overlay, opacity / 100.f);
+      LOG_WARNING("WallyFaceFx.FaceOverlay", "%s, opacity %d%%", overlay >= 0 ? kOverlays[overlay] : "none", opacity);
+    }
+    s_overlay = overlay;
+    s_opacity = opacity;
+    s_customMtime = customMtime;
+  }
 }
 
 void SetLetterText(const std::string& text)

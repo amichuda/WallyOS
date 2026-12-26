@@ -28,6 +28,11 @@ namespace WallyFaceFx {
 // large; no file = normal). Returns the size relative to Vector's eyes (1 = normal); checked at most once a second.
 f32 EyeSize();
 
+// The scan lines (persistent/wally/scanlines: off / faint / light / normal) and face overlay settings
+// (persistent/wally/face_overlay: none / lesbian / gay / bi / trans / pan / frog / all / galaxy / custom, and
+// face_overlay_opacity 10-100), passed on to ProceduralFaceDrawer. Checked at most once a second; call per face frame.
+void ApplyFaceSettings();
+
 void Apply(const std::string& animName, u32 t_ms, f32 scanlineOpacity, Vision::ImageRGB565& face);
 
 // The text of a message from wire-pod (plain ASCII), drawn by the Letter effects; memory only, forgotten when the

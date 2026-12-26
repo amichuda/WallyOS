@@ -1654,6 +1654,9 @@ namespace Anim {
       haveEyesToRender = false;
     }
 
+    // WallyOS scan lines and face overlay settings (cheap: the files are read at most once a second)
+    WallyFaceFx::ApplyFaceSettings();
+
     if (haveEyesToRender)
     {
       // WallyOS eye size (small / medium / normal / large). Normal draws every clip as authored (stock look).

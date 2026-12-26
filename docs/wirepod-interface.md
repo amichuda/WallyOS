@@ -218,6 +218,31 @@ zone, the two times different) or `sleep_times=off`. Not set = as before (night 
 (power off) or restart animation, writes everything to flash, then powers down (like the back-button power-off) or
 reboots. wire-pod should ask before sending them.
 
+**Update now** (`features` has `update`, WallyOS 1.3.7): `intent_wally_setting` with `update=now` (an action, nothing
+is saved). The robot looks for a WallyOS update at once (the hourly check waits a random time up to an hour first),
+installs it into the other slot and does not reboot by itself: the update is used after a restart (`intent_wally_restart`,
+or the nightly restart). Progress comes back in the report as `update=`:
+- `idle`: nothing going on (or the last check found nothing to do);
+- `checking`: started, looking for the update;
+- `downloading:<0-100>`: downloading and installing, percent written;
+- `ready`: installed, restart to finish;
+- `blocked:devtools|user|system`: update-engine refuses while `/anki-devtools` (a developer install),
+  `/data/data/user-do-not-auto-update` or `/etc/do-not-auto-update` exists; nothing was started;
+- `error:<code> <text>`: update-engine's exit code and error (204 = no update file for his version on GitHub, e.g.
+  the release's robot files are still being made).
+The robot updates from `https://github.com/bornaradusin/WallyOS/releases/download/diff/<os_version>.ota`; wire-pod
+compares `version` with the newest GitHub release (`/repos/bornaradusin/WallyOS/releases/latest`).
+
+**Scan lines** (`features` has `scanlines`, WallyOS 1.3.7): `scanlines=off|faint|light|normal`, how strongly the scan
+lines darken every other line of his eyes and of pictures on his face. `normal` = not set = his usual look. Within a
+second, no restart.
+
+**Face overlay** (`features` has `face_overlay`, WallyOS 1.3.7): `face_overlay=none|lesbian|gay|bi|trans|pan|frog|all|galaxy|custom`,
+a picture shown inside his eyes (the overlays from WireOS: pride flags, a frog, a galaxy); `face_overlay_opacity=10..100`
+(percent, default 80). `custom` = `/data/data/customFaceOverlay.jpg`: while it is chosen, the robot fetches
+`GET http://<wire-pod>:8080/api-sdk/face_overlay_image?serial=<esn>` every 15 s with If-Modified-Since (a JPEG, at most
+256 KB, ideally 184x96; 404 = none) and keeps the newest. Within a second, no restart.
+
 **Report** (`wally_report`, existing): sent by the robot when a setting changes (within ~15 s) and every 5 min.
 New lines in the body:
 
@@ -227,10 +252,14 @@ light_pack=wallyos
 habitat=off
 styles=                                                             (empty = all on)
 sleep_times=                                                        (empty = not set)
+scanlines=                                                          (empty = normal)
+face_overlay=                                                       (empty = none)
+face_overlay_opacity=                                               (empty = 80)
+update=idle
 light_custom={"streaming":{"color":"1FE3C3","pattern":"p040"}}     (compact JSON on one line, {} if none)
-version=1.3.5
-os_version=3.0.2.123d
-features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power
+version=1.3.7
+os_version=3.0.2.125d
+features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power,update,scanlines,face_overlay
 ```
 
 An empty value means the default (`listen`, `wallyos`).

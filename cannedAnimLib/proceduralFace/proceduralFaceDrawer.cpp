@@ -103,6 +103,34 @@ namespace Vector {
 
   Vision::ImageRGB565 ProceduralFaceDrawer::_customEyeOverlay;
   bool ProceduralFaceDrawer::_hasCustomEyes = false;
+  f32  ProceduralFaceDrawer::_wallyScanlineStrength = 1.f;
+  bool ProceduralFaceDrawer::_wallyFaceDirty = false;
+
+  void ProceduralFaceDrawer::SetWallyScanlineStrength(f32 strength)
+  {
+    strength = std::min(1.f, std::max(0.f, strength));
+    if( strength != _wallyScanlineStrength ) {
+      _wallyScanlineStrength = strength;
+      _wallyFaceDirty = true;
+    }
+  }
+
+  // WallyOS face overlay setting; until it is first set, the console switches (ProcFace_CustomEyes,
+  // ProcFace_FlavorOfGay, ProcFace_CustomEyeOpacity) decide, as before
+  static bool s_wallyOverlaySet = false;
+  static int  s_wallyOverlay = -1;
+  static f32  s_wallyOverlayOpacity = 0.8f;
+
+  void ProceduralFaceDrawer::SetWallyFaceOverlay(int overlay, f32 opacity)
+  {
+    s_wallyOverlaySet = true;
+    s_wallyOverlay = (overlay >= 0 && overlay <= 8) ? overlay : -1;
+    s_wallyOverlayOpacity = std::min(1.f, std::max(0.f, opacity));
+    if( s_wallyOverlay >= 0 ) {
+      LoadCustomEyePNG();
+    }
+    _wallyFaceDirty = true;
+  }
   Vision::Image ProceduralFaceDrawer::_customEyeAlpha;
 
   Matrix_3x3f ProceduralFaceDrawer::GetTransformationMatrix(f32 angleDeg, f32 scaleX, f32 scaleY,
@@ -269,7 +297,12 @@ void ProceduralFaceDrawer::LoadCustomEyePNG()
     "/anki/data/assets/cozmo_resources/assets/faceOverlays/galaxy.jpg",
     "/data/data/customFaceOverlay.jpg"
   };
-  const cv::String kFaceOverlay = kFaceOverlays[kProcFace_FlavorOfGay];
+  const int which = s_wallyOverlaySet ? s_wallyOverlay : (int)kProcFace_FlavorOfGay;
+  if(which < 0 || which > 8) {
+    return;
+  }
+  const f32 overlayOpacity = s_wallyOverlaySet ? s_wallyOverlayOpacity : (f32)kProcFace_CustomEyeOpacity;
+  const cv::String kFaceOverlay = kFaceOverlays[which];
   cv::Mat img = cv::imread(kFaceOverlay, cv::IMREAD_UNCHANGED);
   if(img.empty()) {
     return;
@@ -308,7 +341,7 @@ void ProceduralFaceDrawer::LoadCustomEyePNG()
         b=src3[c][0]; 
         g=src3[c][1]; 
         r8=src3[c][2]; 
-        a = Util::Clamp<u8>(kProcFace_CustomEyeOpacity*255.f,0,255); 
+        a = Util::Clamp<u8>(overlayOpacity*255.f,0,255); 
       }
 
       dstPix[c] = { 
@@ -679,8 +712,8 @@ void ProceduralFaceDrawer::LoadCustomEyePNG()
       {
         ANKI_CPU_PROFILE("DrawEyePixels");
 
- 	const bool scanlineEnabled = kProcFace_Scanlines && faceData.GetScanlineOpacity() > 0.0f;
-	const f32 scanlineOpacity = faceData.GetScanlineOpacity();
+	const f32 scanlineOpacity = std::min(1.f, faceData.GetScanlineOpacity() * _wallyScanlineStrength);  // WallyOS scan lines setting
+	const bool scanlineEnabled = kProcFace_Scanlines && scanlineOpacity > 0.0f;
 
         DEV_ASSERT_MSG(upperLeft.y()>=0 && bottomRight.y()<faceImg.GetNumRows(), "ProceduralFaceDrawer.DrawEye.BadRow", "%f %f", upperLeft.y(), bottomRight.y());
         DEV_ASSERT_MSG(upperLeft.x()>=0 && bottomRight.x()<faceImg.GetNumCols(), "ProceduralFaceDrawer.DrawEye.BadCol", "%f %f", upperLeft.x(), bottomRight.x());
@@ -777,7 +810,8 @@ void ProceduralFaceDrawer::LoadCustomEyePNG()
     }
     const ProceduralFace& faceData = rescale ? scaled : faceDataIn;
 
-    bool dirty = false; // set to true to force all stages to render, previous pipeline
+    bool dirty = _wallyFaceDirty; // set to true to force all stages to render, previous pipeline (WallyOS: a face setting changed)
+    _wallyFaceDirty = false;
     dirty = DrawEyes(faceData, dirty);
     dirty = ApplyScanlines(_faceCache.img8[_faceCache.finalFace], faceData.GetScanlineOpacity(), dirty);
     dirty = DistortScanlines(faceData, dirty);
@@ -1052,7 +1086,8 @@ bool ProceduralFaceDrawer::ApplyCustomOverlay(const ProceduralFace& faceData,
 {
   static bool _didLoadCustom = (LoadCustomEyePNG(), true);
 
-  if(kProcFace_CustomEyes && _hasCustomEyes)
+  const bool overlayOn = s_wallyOverlaySet ? (s_wallyOverlay >= 0) : (bool)kProcFace_CustomEyes;
+  if(overlayOn && _hasCustomEyes)
   {
     std::lock_guard<std::mutex> lk(gCustomEyeMtx);
     (void)_didLoadCustom;
@@ -1231,9 +1266,10 @@ bool ProceduralFaceDrawer::ApplyCustomOverlay(const ProceduralFace& faceData,
 
   } // GetNextBlinkFrame()
   
-  bool ProceduralFaceDrawer::ApplyScanlines(Vision::ImageRGBA& imageHsv, const float opacity, bool dirty)
+  bool ProceduralFaceDrawer::ApplyScanlines(Vision::ImageRGBA& imageHsv, const float opacityIn, bool dirty)
   {
 #if PROCEDURALFACE_SCANLINE_FEATURE
+    const float opacity = WallyScanlineGain(opacityIn);  // WallyOS scan lines setting
     if(kProcFace_Scanlines) {
       ANKI_CPU_PROFILE("ApplyScanlines");
 
@@ -1264,9 +1300,10 @@ bool ProceduralFaceDrawer::ApplyCustomOverlay(const ProceduralFace& faceData,
     return dirty;
   } // ApplyScanlines()
 
-  bool ProceduralFaceDrawer::ApplyScanlines(Vision::Image& image8, const float opacity, bool dirty)
+  bool ProceduralFaceDrawer::ApplyScanlines(Vision::Image& image8, const float opacityIn, bool dirty)
   {
 #if PROCEDURALFACE_SCANLINE_FEATURE
+    const float opacity = WallyScanlineGain(opacityIn);  // WallyOS scan lines setting
     if(kProcFace_Scanlines) {
       ANKI_CPU_PROFILE("ApplyScanlines");
 

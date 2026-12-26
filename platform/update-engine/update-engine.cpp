@@ -485,6 +485,15 @@ int main(int argc, char **argv)
     }
   }
 
+  // WallyOS: "Update now" from wire-pod (/anki/bin/wally-update.sh leaves this marker): install, but don't
+  // reboot by itself; wire-pod offers "Restart to finish"
+  bool no_reboot = false;
+  if (url == "auto" && file_exists("/tmp/wally_update_now"))
+  {
+    no_reboot = true;
+    ::unlink("/tmp/wally_update_now");
+  }
+
   if (url == "auto")
   {
     if (should_inhibit()) {
@@ -774,7 +783,7 @@ int main(int argc, char **argv)
   cmd += target_slot;
   system(cmd.c_str());
 
-  if (url == "auto") {
+  if (url == "auto" && !no_reboot) {
     system("/sbin/reboot");
   }
 

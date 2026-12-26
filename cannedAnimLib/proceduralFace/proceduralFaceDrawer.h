@@ -7,6 +7,8 @@
 #include "cannedAnimLib/proceduralFace/proceduralFaceModifierTypes.h"
 #include "coretech/vision/engine/image.h"
 
+#include <algorithm>
+
 namespace Anki {
   
   // Forward declaration:
@@ -73,7 +75,19 @@ namespace Vector {
     static void SetWallyEyeScale(f32 scaleX, f32 scaleY) { _wallyEyeScaleX = scaleX; _wallyEyeScaleY = scaleY; }
     static f32 _wallyEyeScaleX;
     static f32 _wallyEyeScaleY;
-    
+
+    // WallyOS scan lines setting: how strongly the scan lines darken their rows, 1 = as authored (his usual
+    // look), 0 = no scan lines. Applies to the procedural eyes and to pictures (composite images).
+    static void SetWallyScanlineStrength(f32 strength);
+    static f32  GetWallyScanlineStrength() { return _wallyScanlineStrength; }
+    // a row multiplier (1 = row untouched, 0 = black) after the strength setting
+    static f32  WallyScanlineGain(f32 gain) { return 1.f - std::min(1.f, std::max(0.f, 1.f - gain) * _wallyScanlineStrength); }
+
+    // WallyOS face overlay setting: -1 = none, 0..7 = the shipped overlays (lesbian, gay, bi, trans, pan, frog, all,
+    // galaxy), 8 = the custom picture /data/data/customFaceOverlay.jpg. opacity 0..1 (pictures without alpha).
+    // (Re)loads the picture; call from the face thread.
+    static void SetWallyFaceOverlay(int overlay, f32 opacity);
+
     // Applies scanlines to the input image.
     // Although the type of the input image is ImageRGB, it should be an HSV image, i.e.
     // the 'red' channel is hue, 'green' channel is saturation, and 'blue' channel is value
@@ -133,6 +147,8 @@ namespace Vector {
     static Vision::ImageRGB565 _customEyeOverlay;
     static bool _hasCustomEyes;
     static Vision::Image _customEyeAlpha;
+    static f32  _wallyScanlineStrength;
+    static bool _wallyFaceDirty;   // a WallyOS face setting changed: draw the whole face again
 
     static void ApplyAntiAliasing(Vision::Image& shape, float minX, float minY, float maxX, float maxY);
     static bool DrawEyes(const ProceduralFace& faceData, bool dirty);

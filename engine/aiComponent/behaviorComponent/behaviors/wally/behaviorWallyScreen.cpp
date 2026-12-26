@@ -8,8 +8,9 @@
  *              persistent/wally/eye_size; vic-anim picks it up within a second and draws every face that size.
  *              App intent intent_wally_setting ("key=value", from wire-pod's robot page): the WallyOS settings
  *              kept in persistent/wally/<key> (remote_log, count, net_name, speech_glow, question_len, button_press,
- *              light_pack, habitat, styles, sleep_times; light_custom is merged into light_custom.json). See
- *              docs/wirepod-interface.md.
+ *              light_pack, habitat, styles, sleep_times, scanlines, face_overlay, face_overlay_opacity; light_custom is
+ *              merged into light_custom.json). "update=now" is an action, not a setting: it starts a WallyOS update
+ *              straight away (/anki/bin/wally-update.sh). See docs/wirepod-interface.md.
  **/
 
 #include "engine/aiComponent/behaviorComponent/behaviors/wally/behaviorWallyScreen.h"
@@ -209,6 +210,34 @@ void BehaviorWallyScreen::ApplySetting(const std::string& keyValue)
   } else if( key == "light_custom" ) {
     ApplyLightCustom(value);
     return;
+  } else if( key == "update" ) {
+    // "Update now" on wire-pod's robot page: look for a WallyOS update and install it at once (no random wait);
+    // the update is used after a restart. The script reports what happens through the settings report.
+    if( Lower(value) == "now" ) {
+      const int res = system("/bin/sh /anki/bin/wally-update.sh > /dev/null 2>&1 &");
+      LOG_WARNING("BehaviorWallyScreen.UpdateNow", "update requested (%d)", res);
+    } else {
+      LOG_WARNING("BehaviorWallyScreen.BadSetting", "ignoring '%s'", keyValue.c_str());
+    }
+    return;
+  } else if( key == "scanlines" || key == "face_overlay" ) {
+    // scan lines on his eyes (off / faint / light / normal) and the picture shown inside his eyes (none, one of
+    // the shipped overlays, or custom = /data/data/customFaceOverlay.jpg); vic-anim picks them up within a second.
+    // normal / none = no file = his usual look.
+    value = Lower(value);
+    if( (key == "scanlines" && value == "normal") || (key == "face_overlay" && value == "none") ) {
+      remove(("/data/data/com.anki.victor/persistent/wally/" + key).c_str());
+      LOG_WARNING("BehaviorWallyScreen.Setting", "%s = %s", key.c_str(), value.c_str());
+      return;
+    }
+    static const std::set<std::string> kScan = { "off", "faint", "light" };
+    static const std::set<std::string> kOverlay = { "lesbian", "gay", "bi", "trans", "pan", "frog", "all", "galaxy",
+                                                    "custom" };
+    ok = (key == "scanlines") ? (kScan.count(value) > 0) : (kOverlay.count(value) > 0);
+  } else if( key == "face_overlay_opacity" ) {
+    // percent, 10-100
+    const int o = std::atoi(value.c_str());
+    ok = allOf("0123456789") && value.size() <= 3 && o >= 10 && o <= 100;
   } else if( key == "styles" ) {
     // style switches: the groups that are on, any of viccyware, wallyos (wireos is always on, there is no switch
     // for it); read by vic-engine and vic-anim within a second (coretech/common/engine/utils/wallyStyles.h)
