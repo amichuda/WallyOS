@@ -118,10 +118,6 @@ protected:
   bool _wallyModeOn = false;
   bool _wallyModeKnown = false;
   float _nextWallyModeRead_s = 0.0f;
-  int   _wallyEdgeStopsInARow = 0;
-  float _wallyLastEdgeStop_s = -1.0f;
-  float _wallyEdgeQuietUntil_s = 0.0f;
-  float _wallyEdgeWideUntil_s = 0.0f;
 
 private:
   
