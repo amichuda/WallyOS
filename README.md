@@ -35,6 +35,7 @@ setup page, update system and Home Assistant integration. Everything below is wh
 - **Back-light packs**, screen brightness with auto-dim, and optional smoother 60 fps animations.
 - **Levelled sounds:** his own sounds play at the same volume as Vector's.
 - **Style switches (test feature):** turn the Viccyware or WallyOS animations and sounds off in wire-pod; Vector's own always stay on.
+- **Scan lines and face overlays:** set the scan lines from off to normal, and show a picture inside his eyes: pride flags, a frog, a rainbow, a galaxy or your own.
 
 **Smarter and faster**
 - **Smarter driving:** better route planning and obstacle checks, gentle unsticking, and keeps clear of his charger.
@@ -48,9 +49,9 @@ setup page, update system and Home Assistant integration. Everything below is wh
 - Compressed memory for more headroom, a leaner system without developer tools, smaller logs in memory, unique SSH keys for every robot and automatic clean-up of old crash reports. His firmware name shows WallyOS.
 
 **Connected**
-- **Home Assistant integration:** messages, announcements, sensors, back-button actions and back lights.
+- **Home Assistant integration:** messages, announcements, sensors, settings, back-button actions, back lights and WallyOS updates.
 - **[My wire-pod build](https://github.com/bornaradusin/wire-pod):** local Whisper, WallyOS settings pages, restart and power off buttons, and one-click WallyOS setup.
-- **Automatic updates** from this repository's releases.
+- **Automatic updates** from this repository's releases, or **Update now** in wire-pod to get a new version the moment it's out.
 
 Works on **any Vector**: the [setup page](https://bornaradusin.github.io/WallyOS/setup/) unlocks him if needed and installs WallyOS. You also need a voice server such as wire-pod. See the [wiki](https://github.com/bornaradusin/WallyOS/wiki) for the full feature list, requirements and installation instructions.
 
