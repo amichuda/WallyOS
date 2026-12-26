@@ -1,0 +1,58 @@
+name: Release announcement
+
+# When a WallyOS release is published (or by hand for a tag), posts it in Discussions › Announcements:
+# "WallyOS <version> (<d Mon>)", the release date, its notes without the install part, and a link.
+# A release that already has its announcement is skipped, so running it again posts nothing twice.
+# (Draft releases can't carry a discussion category, so it's done here instead of in release.yml.)
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v1.3.7
+        required: true
+
+permissions:
+  contents: read
+  discussions: write
+
+jobs:
+  announce:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post the announcement
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          REPO: ${{ github.repository }}
+        shell: python
+        run: |
+          import datetime, json, os, re, subprocess
+          def gh(*args):
+              return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+          tag, repo = os.environ["TAG"], os.environ["REPO"]
+          owner, name = repo.split("/")
+          rel = json.loads(gh("release", "view", tag, "-R", repo, "--json", "body,publishedAt,url,isDraft"))
+          if rel["isDraft"]:
+              raise SystemExit(f"{tag} is a draft: nothing to announce")
+          day = datetime.date.fromisoformat(rel["publishedAt"][:10])
+          title = f"WallyOS {tag.lstrip('v')} ({day.day} {day.strftime('%b')})"
+          info = json.loads(gh("api", "graphql", "-f", "query=query($o:String!,$n:String!){repository(owner:$o,name:$n){id "
+                               "discussionCategories(first:20){nodes{id slug}} "
+                               "discussions(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{title}}}}",
+                               "-f", f"o={owner}", "-f", f"n={name}"))["data"]["repository"]
+          if any(d["title"] == title for d in info["discussions"]["nodes"]):
+              print(f"already announced: {title}")
+              raise SystemExit(0)
+          category = next(c["id"] for c in info["discussionCategories"]["nodes"] if c["slug"] == "announcements")
+          parts = re.split(r"(?m)^### ", rel["body"].replace("\r\n", "\n"))
+          keep = [p for p in parts[1:] if not re.match(r"(Install|Reporting|What to test)", p)]
+          body = (f"*Released {day.day} {day.strftime('%B %Y')}.*\n\n{parts[0].strip()}\n\n"
+                  + "".join("### " + p.rstrip() + "\n\n" for p in keep)
+                  + f"Full notes and download: [WallyOS {tag.lstrip('v')}]({rel['url']})\n")
+          made = json.loads(gh("api", "graphql", "-f", "query=mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion("
+                               "input:{repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{url}}}",
+                               "-f", f"r={info['id']}", "-f", f"c={category}", "-f", f"t={title}", "-f", f"b={body}"))
+          print("posted:", made["data"]["createDiscussion"]["discussion"]["url"])
