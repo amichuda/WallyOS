@@ -19,6 +19,7 @@ setup page, update system and Home Assistant integration. Everything below is wh
 - **15 new tricks and games:** peekaboo, ticklish, hide and seek, come here, cheer, too hot, birthday, freeze, bless you, boo, kiss, fire truck, animal impressions, workout and snack.
 - **More variety:** his idle tricks rarely repeat, and he remembers what he did even after a restart.
 - **Calmer at night:** snores only as he falls asleep, then sleeps quietly; smarter about when to listen for music.
+- **Bedtime and wake-up time:** set them in wire-pod; he sleeps through until morning, and “Hey Wally” or a touch still wakes him.
 
 **Look and sound**
 - Amber-gold eyes, a solar-charge boot screen and the “Hey Wally” wake word.
@@ -26,6 +27,7 @@ setup page, update system and Home Assistant integration. Everything below is wh
 - **Voice tricks:** a Wild West whistle with a cowboy dance, a Formula One rev with a racing screen, and devil eyes for "how bad are you".
 - **Back-light packs**, screen brightness with auto-dim, and optional smoother 60 fps animations.
 - **Levelled sounds:** his own sounds play at the same volume as Vector's.
+- **Style switches (test feature):** turn the Viccyware or WallyOS animations and sounds off in wire-pod; Vector's own always stay on.
 
 **Smarter and faster**
 - **Smarter driving:** better route planning and obstacle checks, gentle unsticking, and keeps clear of his charger.
@@ -40,7 +42,7 @@ setup page, update system and Home Assistant integration. Everything below is wh
 
 **Connected**
 - **Home Assistant integration:** messages, announcements, sensors, back-button actions and back lights.
-- **[My wire-pod build](https://github.com/bornaradusin/wire-pod):** local Whisper, WallyOS settings pages and one-click WallyOS setup.
+- **[My wire-pod build](https://github.com/bornaradusin/wire-pod):** local Whisper, WallyOS settings pages, restart and power off buttons, and one-click WallyOS setup.
 - **Automatic updates** from this repository's releases.
 
 Works on **any Vector**: the [setup page](https://bornaradusin.github.io/WallyOS/setup/) unlocks him if needed and installs WallyOS. You also need a voice server such as wire-pod. See the [wiki](https://github.com/bornaradusin/WallyOS/wiki) for the full feature list, requirements and installation instructions.
@@ -53,7 +55,7 @@ Have an idea for something new Wally could do? [Open an issue](https://github.co
 
 [![WallyOS robot count](https://wallyos-count.pc5-results.workers.dev/v1/card.svg)](https://bornaradusin.github.io/WallyOS/count/)
 
-Once a day a WallyOS robot sends its WallyOS version, its country (from its internet connection; the address isn't stored) and an anonymous code that changes every day, so we can [count the robots](https://bornaradusin.github.io/WallyOS/count/). No name, serial number or IP address is stored.
+Three times a day a WallyOS robot sends its WallyOS version, its country (from its internet connection; the address isn't stored) and an anonymous code that changes every day, so we can [count the robots](https://bornaradusin.github.io/WallyOS/count/). No name, serial number or IP address is stored.
 
 ## Credits & license
 
