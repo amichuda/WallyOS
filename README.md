@@ -51,7 +51,7 @@ setup page, update system and Home Assistant integration. Everything below is wh
 **Connected**
 - **Home Assistant integration:** messages, announcements, sensors, settings, back-button actions, back lights and WallyOS updates.
 - **[My wire-pod build](https://github.com/bornaradusin/wire-pod):** local Whisper, WallyOS settings pages, restart and power off buttons, and one-click WallyOS setup.
-- **Automatic updates** from this repository's releases, or **Update now** in wire-pod to get a new version the moment it's out.
+- **Automatic updates** from this repository's releases, or one click on **Update** in wire-pod to get a new version the moment it's out.
 
 Works on **any Vector**: the [setup page](https://bornaradusin.github.io/WallyOS/setup/) unlocks him if needed and installs WallyOS. You also need a voice server such as wire-pod. See the [wiki](https://github.com/bornaradusin/WallyOS/wiki) for the full feature list, requirements and installation instructions.
 

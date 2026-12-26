@@ -218,18 +218,22 @@ zone, the two times different) or `sleep_times=off`. Not set = as before (night 
 (power off) or restart animation, writes everything to flash, then powers down (like the back-button power-off) or
 reboots. wire-pod should ask before sending them.
 
-**Update now** (`features` has `update`, WallyOS 1.3.7): `intent_wally_setting` with `update=now` (an action, nothing
+**Update** (`features` has `update`, WallyOS 1.3.7): `intent_wally_setting` with `update=now` (an action, nothing
 is saved). The robot looks for a WallyOS update at once (the hourly check waits a random time up to an hour first),
-installs it into the other slot and does not reboot by itself: the update is used after a restart (`intent_wally_restart`,
-or the nightly restart). Progress comes back in the report as `update=`:
-- `idle`: nothing going on (or the last check found nothing to do);
+installs it into the other slot and restarts by himself to finish. Pressed while the hourly check is downloading, that
+download carries on and he restarts when it's installed; pressed after the hourly check installed one (it waits for
+his next restart), he restarts at once. wire-pod offers it only when `version` is older than the newest release.
+Progress comes back in the report as `update=`:
+- `idle`: nothing going on (also: up to date, or the last run finished);
 - `checking`: started, looking for the update;
 - `downloading:<0-100>`: downloading and installing, percent written;
-- `ready`: installed, restart to finish;
+- `restarting`: installed, restarting to finish;
 - `blocked:devtools|user|system`: update-engine refuses while `/anki-devtools` (a developer install),
   `/data/data/user-do-not-auto-update` or `/etc/do-not-auto-update` exists; nothing was started;
-- `error:<code> <text>`: update-engine's exit code and error (204 = no update file for his version on GitHub, e.g.
-  the release's robot files are still being made).
+- `error:<code> <text>`: update-engine's exit code and error (for example 204 = the download failed).
+
+When there is no update file for his version (he already runs the newest release) update-engine logs
+"no update available", sets its phase to `up-to-date` and exits 0: not an error.
 The robot updates from `https://github.com/bornaradusin/WallyOS/releases/download/diff/<os_version>.ota`; wire-pod
 compares `version` with the newest GitHub release (`/repos/bornaradusin/WallyOS/releases/latest`).
 

@@ -211,8 +211,8 @@ void BehaviorWallyScreen::ApplySetting(const std::string& keyValue)
     ApplyLightCustom(value);
     return;
   } else if( key == "update" ) {
-    // "Update now" on wire-pod's robot page: look for a WallyOS update and install it at once (no random wait);
-    // the update is used after a restart. The script reports what happens through the settings report.
+    // "Update" on wire-pod's robot page: look for a WallyOS update, install it at once (no random wait) and
+    // restart to finish. The script reports what happens through the settings report.
     if( Lower(value) == "now" ) {
       const int res = system("/bin/sh /anki/bin/wally-update.sh > /dev/null 2>&1 &");
       LOG_WARNING("BehaviorWallyScreen.UpdateNow", "update requested (%d)", res);

@@ -9,7 +9,7 @@
 #   - crash note: a line in his log when a new crash dump is written (the dump itself stays on the robot)
 #   - robot count: once a day, an anonymous "I'm running WallyOS" ping (always on)
 #   - settings report: the settings saved here, sent to the wire-pod on the local network for its robot page,
-#     with the state of a WallyOS update started by wire-pod's "Update now" (wally-update.sh)
+#     with the state of a WallyOS update started by wire-pod's "Update" (wally-update.sh)
 #   - custom face overlay: the picture uploaded in wire-pod, fetched while the face overlay setting is custom
 #   - state report: asleep, battery, CPU and head temperature for wire-pod's Home Assistant sensors (docs/wirepod-interface.md)
 # Settings are files in persistent/wally/, written by the engine when wire-pod's robot page changes them
@@ -146,12 +146,13 @@ robot_count() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# WallyOS update state for wire-pod's robot page: idle, checking, downloading:<percent>, ready (installed, restart to
-# finish), blocked:<devtools|user|system>, error:<code> <text>. "Update now" runs wally-update.sh, which writes
-# /tmp/wally_update_state; update-engine keeps its progress in /run/update-engine.
+# WallyOS update state for wire-pod's robot page: idle (also up to date), checking, downloading:<percent>, restarting
+# (installed, restarting to finish), blocked:<devtools|user|system>, error:<code> <text>. "Update" runs
+# wally-update.sh, which writes /tmp/wally_update_state; update-engine keeps its progress in /run/update-engine.
+# An update the hourly check installed waits for his next restart and reads idle: "Update" then restarts him.
 update_state() {
   U=/run/update-engine
-  if [ -s "$U/done" ]; then echo ready; return; fi
+  [ "$(cat "$U/phase" 2> /dev/null)" = restarting ] && { echo restarting; return; }
   asked=0 what="" detail=""
   [ -f /tmp/wally_update_state ] && read -r asked what detail < /tmp/wally_update_state   # time state [detail]
   case "$asked" in ''|*[!0-9]*) asked=0 ;; esac
@@ -162,15 +163,16 @@ update_state() {
       [ "$exp" -gt 0 ] && echo "downloading:$(( got * 100 / exp ))" || echo downloading:0
       return
     fi
-    # just started by "Update now" (it skips the wait); the hourly check's random wait is not shown
+    # just started by "Update" (it skips the wait); the hourly check's random wait is not shown
     [ "$what" = started ] && [ $(( $(date +%s) - asked )) -lt 300 ] && { echo checking; return; }
     echo idle; return
   fi
   case "$what" in
+    restarting) echo restarting; return ;;
     blocked) echo "blocked:$detail"; return ;;
     error) echo "error:$detail" | tr -d '<>"'"'"'&' | cut -c1-60; return ;;
     started)
-      # the run "Update now" started has ended (its exit code is newer than the request)
+      # the run "Update" started has ended (its exit code is newer than the request; 0 = installed or up to date)
       if [ -f "$U/exit_code" ] && [ "$(stat -c %Y "$U/exit_code")" -ge "$asked" ]; then
         code=$(cat "$U/exit_code"); err=$(head -c 40 "$U/error" 2> /dev/null | tr -d '\r\n')
         [ "$code" = 0 ] && { echo idle; return; }

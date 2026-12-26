@@ -144,8 +144,13 @@ static void write_status(const char *path, const std::string &v)
   }
 }
 
+// WallyOS: "Update" on wire-pod's robot page (/anki/bin/wally-update.sh) leaves this marker: once the update is
+// installed he restarts straight away to finish. Without it (the hourly check) the new version starts at his next restart.
+static const char *UPDATE_NOW_MARKER = "/tmp/wally_update_now";
+
 static void die(int code, const std::string &text)
 {
+  ::unlink(UPDATE_NOW_MARKER);
   write_status(ERROR_FILE, text);
   std::cerr << "error: " << text << std::endl;
   ::unlink(BOOT_STAGING);
@@ -485,14 +490,7 @@ int main(int argc, char **argv)
     }
   }
 
-  // WallyOS: "Update now" from wire-pod (/anki/bin/wally-update.sh leaves this marker): install, but don't
-  // reboot by itself; wire-pod offers "Restart to finish"
-  bool no_reboot = false;
-  if (url == "auto" && file_exists("/tmp/wally_update_now"))
-  {
-    no_reboot = true;
-    ::unlink("/tmp/wally_update_now");
-  }
+  const bool is_auto = (url == "auto");
 
   if (url == "auto")
   {
@@ -550,6 +548,29 @@ int main(int argc, char **argv)
       }
     }
     write_status(EXPECTED_DOWNLOAD_SIZE_FILE, content_length);
+
+    // WallyOS: the robot update files only hold an update for versions older than the newest release, so
+    // "not found" on the automatic URL means he is up to date: not an error. Other failures carry on and fail
+    // below as before.
+    std::string status_code;
+    std::istringstream hs(hdrs);
+    while (std::getline(hs, line))
+    {
+      if (line.compare(0, 5, "HTTP/") == 0)
+      {
+        std::istringstream ls(line);
+        std::string proto;
+        ls >> proto >> status_code;  // the last response counts (after redirects)
+      }
+    }
+    if (is_auto && status_code == "404")
+    {
+      ::unlink(ERROR_FILE);
+      ::unlink(UPDATE_NOW_MARKER);
+      write_status(PHASE_FILE, "up-to-date");
+      std::cout << "no update available\n";
+      return 0;
+    }
   }
 
   // my dorm wifi is shitty
@@ -783,8 +804,16 @@ int main(int argc, char **argv)
   cmd += target_slot;
   system(cmd.c_str());
 
-  if (url == "auto" && !no_reboot) {
+  if (is_auto && file_exists(UPDATE_NOW_MARKER)) {
+    // WallyOS: "Update" from wire-pod (also pressed while the hourly check was downloading) restarts him at once
+    ::unlink(UPDATE_NOW_MARKER);
+    ::unlink(ERROR_FILE);
+    write_status(DONE_FILE, "1");
+    write_status(PHASE_FILE, "restarting");
+    std::cout << "update complete, restarting\n";
+    system("/bin/sync");
     system("/sbin/reboot");
+    return 0;
   }
 
   ::unlink(ERROR_FILE);
