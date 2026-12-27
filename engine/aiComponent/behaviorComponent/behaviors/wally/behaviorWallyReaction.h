@@ -51,7 +51,7 @@ protected:
   virtual void AlwaysHandleInScope(const RobotToEngineEvent& event) override;
 
 private:
-  enum class Trigger { Tickle, Peekaboo, Hot };
+  enum class Trigger { Tickle, Peekaboo, Hot, Social };
 
   struct Zone { std::string path; std::string type; int trip_mC; };
 
@@ -64,6 +64,11 @@ private:
   void UpdateTickle(float now);
   void UpdatePeekaboo(float now);
   void UpdateHot(float now);
+  bool SocialContext(float now) const;
+  bool SocialReady(float now) const;
+  void UpdateSocial(float now);
+  bool _socialEnabled = false;
+  float _nextFlagCheck_s = 0.f;
   void FindZones();
   // highest (temp - trip) over the zones in m°C, or a very low value when unknown
   int  HottestMargin_mC(std::string* which = nullptr) const;

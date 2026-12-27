@@ -15,6 +15,11 @@
 #include "engine/aiComponent/behaviorComponent/behaviorExternalInterface/beiRobotInfo.h"
 #include "engine/aiComponent/behaviorComponent/behaviors/dispatch/helpers/wallyRecall.h"
 #include "engine/components/movementComponent.h"
+#include "engine/aiComponent/behaviorComponent/userIntentComponent.h"
+#include "engine/components/mics/micComponent.h"
+#include "engine/components/mics/micDirectionHistory.h"
+#include "engine/components/mics/wallyMicFlags.h"
+#include "engine/aiComponent/behaviorComponent/sleepTracker.h"
 #include "engine/components/sensors/touchSensorComponent.h"
 #include "engine/faceWorld.h"
 #include "engine/moodSystem/moodManager.h"
@@ -103,6 +108,7 @@ BehaviorWallyReaction::BehaviorWallyReaction(const Json::Value& config)
   const std::string trig = config.get(kTriggerKey, "tickle").asString();
   if( trig == "peekaboo" )  { _iConfig.trigger = Trigger::Peekaboo; }
   else if( trig == "hot" )  { _iConfig.trigger = Trigger::Hot; }
+  else if( trig == "social" ) { _iConfig.trigger = Trigger::Social; }
   else {
     ANKI_VERIFY(trig == "tickle", "BehaviorWallyReaction.BadTrigger", "%s: unknown trigger '%s'", GetDebugLabel().c_str(), trig.c_str());
     _iConfig.trigger = Trigger::Tickle;
@@ -137,6 +143,7 @@ void BehaviorWallyReaction::AlwaysHandleInScope(const RobotToEngineEvent& event)
     case Trigger::Tickle:   UpdateTickle(now);   break;
     case Trigger::Peekaboo: UpdatePeekaboo(now); break;
     case Trigger::Hot:      UpdateHot(now);      break;
+    case Trigger::Social:   UpdateSocial(now);   break;
   }
 }
 
@@ -159,6 +166,45 @@ void BehaviorWallyReaction::Fired(float now, const char* what)
     _firedLogAt_s = now;
   }
   _firedAt_s = now;
+}
+
+namespace {
+  uint32_t EngineMs() { return (TimeStamp_t)BaseStationTimer::getInstance()->GetCurrentTimeStamp(); }
+}
+
+bool BehaviorWallyReaction::SocialContext(float now) const
+{
+  if (!GetBEI().HasMicComponent() || now < _cooldownUntil_s ||
+      !GetBEI().HasSleepTracker() || GetBEI().GetSleepTracker().IsAsleep()) { return false; }
+  const auto& info = GetBEI().GetRobotInfo();
+  const auto& intents = GetBehaviorComp<UserIntentComponent>();
+  if (info.GetMoveComponent().IsMoving() || intents.IsTriggerWordPending() ||
+      intents.IsAnyUserIntentPending() || intents.IsAnyUserIntentActive() || intents.IsCloudStreamOpen() ||
+      now - GetBEI().GetMicComponent().GetLastVoiceCommandTime() < 4.f) { return false; }
+  Pose3d pose;
+  const auto seen = GetBEI().GetFaceWorld().GetLastObservedFace(pose);
+  const auto ts = info.GetLastMsgTimestamp();
+  return seen > 0 && ts >= seen && (TimeStamp_t)(ts - seen) < kSeenAge_ms;
+}
+
+void BehaviorWallyReaction::UpdateSocial(float now)
+{
+  if (!GetBEI().HasMicComponent()) { return; }
+  if (now >= _nextFlagCheck_s) {
+    _socialEnabled = WallyMicFlags::SocialEnabled();
+    _nextFlagCheck_s = now + (_socialEnabled ? 0.1f : 1.f);
+  }
+  auto& gate = GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting();
+  gate.Allow(EngineMs(), (TimeStamp_t)GetBEI().GetRobotInfo().GetLastMsgTimestamp(),
+             _socialEnabled && SocialContext(now));
+}
+
+bool BehaviorWallyReaction::SocialReady(float now) const
+{
+  return _socialEnabled && GetBEI().HasMicComponent() &&
+         GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting().Ready(
+           EngineMs(), (TimeStamp_t)GetBEI().GetRobotInfo().GetLastMsgTimestamp()) &&
+         SocialContext(now) && WallyMicFlags::SocialEnabled();
 }
 
 void BehaviorWallyReaction::UpdateTickle(float now)
@@ -286,6 +332,7 @@ void BehaviorWallyReaction::UpdateHot(float now)
 bool BehaviorWallyReaction::WantsToBeActivatedBehavior() const
 {
   const float now = Now();
+  if( _iConfig.trigger == Trigger::Social ) { return !_iConfig.texts.empty() && SocialReady(now); }
   if( !_recalled ) {
     const float remaining_s = WallyRecall::Remaining_s("wally/" + GetDebugLabel());
     if( remaining_s >= 0.f ) {
@@ -307,6 +354,15 @@ u8 BehaviorWallyReaction::BodyLock() const
 void BehaviorWallyReaction::OnBehaviorActivated()
 {
   const float now = Now();
+  if (_iConfig.trigger == Trigger::Social) {
+    if (!SocialReady(now)) { CancelSelf(); return; }
+    GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting().Reset();
+    _cooldownUntil_s = now + _iConfig.cooldown_s;
+    _activatedAt_s = now;
+    DelegateIfInControl(new SayTextAction(_iConfig.texts[GetRNG().RandInt((int)_iConfig.texts.size())]),
+                        [this]() { CancelSelf(); });
+    return;
+  }
   _firedAt_s = -1.f;
   _cooldownUntil_s = now + _iConfig.cooldown_s;
   WallyRecall::SetRemaining("wally/" + GetDebugLabel(), _iConfig.cooldown_s);
@@ -374,6 +430,13 @@ void BehaviorWallyReaction::BehaviorUpdate()
 {
   if( !IsActivated() ) { return; }
   const float now = Now();
+  if (_iConfig.trigger == Trigger::Social) {
+    if (!IsControlDelegated() || now - _activatedAt_s > 3.f || !WallyMicFlags::SocialEnabled()) {
+      CancelDelegates(false);
+      CancelSelf();
+    }
+    return;
+  }
   // never hold on with nothing to do, and never longer than the clips plus the rest
   if( !IsControlDelegated() || (now - _activatedAt_s) > (_iConfig.restMax_s + 45.f) ) {
     LOG_WARNING("WallyReaction.End", "%s: done after %.1f s", GetDebugLabel().c_str(), now - _activatedAt_s);

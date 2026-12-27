@@ -7,6 +7,7 @@
 #include "engine/aiComponent/behaviorComponent/behaviors/wally/behaviorWallyNotify.h"
 
 #include "engine/actions/animActions.h"
+#include "engine/components/mics/wallyMicFlags.h"
 #include "engine/actions/basicActions.h"
 #include "engine/actions/compoundActions.h"
 #include "engine/actions/sayTextAction.h"
@@ -49,17 +50,6 @@ namespace {
   const char* kReadQuestion = "Want me to read it for you?";
   const char* kReadNo = "Okay.";
   const float kHeadUp_deg = 35.f;     // screen towards a person while he shows or says it
-
-  bool MicMuted()
-  {
-    // written by vic-anim when the mics are muted or unmuted (none yet: not muted since boot)
-    char c = '0';
-    if( FILE* fp = fopen("/tmp/wally_mic_muted", "r") ) {
-      c = (char)fgetc(fp);
-      fclose(fp);
-    }
-    return c == '1';
-  }
 
   // same reading time as WallyFaceFx: 0.3 s fade, 13 characters a second, then 2.5 s to finish reading
   const float kFade_s = .3f;
@@ -181,7 +171,7 @@ void BehaviorWallyNotify::PlayAnnouncement()
 void BehaviorWallyNotify::AskToRead()
 {
   // not when he can't hear the answer (muted)
-  if( _readPrompt == nullptr || MicMuted() ) {
+  if( _readPrompt == nullptr || !WallyMicFlags::Unmuted() ) {
     Done();
     return;
   }

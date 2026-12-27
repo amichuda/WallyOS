@@ -14,6 +14,7 @@
 #include "engine/aiComponent/behaviorComponent/behaviors/dispatch/helpers/wallyRecall.h"
 
 #include "engine/actions/animActions.h"
+#include "engine/components/mics/wallyMicFlags.h"
 #include "engine/aiComponent/behaviorComponent/behaviorExternalInterface/behaviorExternalInterface.h"
 #include "engine/aiComponent/behaviorComponent/behaviorExternalInterface/beiRobotInfo.h"
 #include "engine/aiComponent/behaviorComponent/behaviorContainer.h"
@@ -42,16 +43,6 @@ const char* kOwnCooldownKey = "ownCooldown_s";
 const char* kLockOnChargerOnlyKey = "lockTracksOnChargerOnly";
 const char* kListenAfterKey = "listenAfter";
 
-// written by vic-anim when the mics are muted or unmuted (none yet: not muted since boot)
-bool WallyMicMuted()
-{
-  char c = '0';
-  if( FILE* fp = fopen("/tmp/wally_mic_muted", "r") ) {
-    c = (char)fgetc(fp);
-    fclose(fp);
-  }
-  return c == '1';
-}
 }
 
 
@@ -148,7 +139,7 @@ void BehaviorAnimSequence::GetAllDelegates(std::set<IBehavior*>& delegates) cons
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 void BehaviorAnimSequence::ListenAfter()
 {
-  if( _iConfig.listenPrompt == nullptr || _iConfig.listenResponse == nullptr || WallyMicMuted() ) {
+  if( _iConfig.listenPrompt == nullptr || _iConfig.listenResponse == nullptr || !WallyMicFlags::Unmuted() ) {
     return;
   }
   if( !_iConfig.listenPrompt->WantsToBeActivated() ) {

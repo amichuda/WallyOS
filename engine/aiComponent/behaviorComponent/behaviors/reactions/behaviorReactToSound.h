@@ -125,6 +125,7 @@ private:
     std::string reactionBehaviorString;
     std::shared_ptr<BehaviorReactToMicDirection> reactionBehavior;
     ICozmoBehaviorPtr voiceCommandBehavior;   // active while listening after the wake word
+    ICozmoBehaviorPtr socialGreeting;
 
     float absolutePowerThreshold;
     float minPowerThreshold;

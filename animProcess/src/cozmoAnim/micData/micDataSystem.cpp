@@ -44,6 +44,9 @@
 #include "clad/robotInterface/messageRobotToEngine_sendAnimToEngine_helper.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <iomanip>
 #include <sstream>
 
@@ -58,6 +61,23 @@ CONSOLE_VAR(bool, kSuppressTriggerResponse, RECOGNIZER_CONSOLE_GROUP, false);
 #endif // ANKI_DEV_CHEATS
 
 const std::string kMicSettingsFile = "micMuted";
+
+// Publish on startup too. An absent or incomplete flag disables social greetings.
+// Publish atomically so readers never see a truncated flag. On error
+// invalidate the old flag, which may still indicate an unmuted mic.
+void PublishMicMute(bool muted)
+{
+  const char* path = "/tmp/wally_mic_muted";
+  char temp[] = "/tmp/wally_mic_muted.XXXXXX";
+  const int fd = mkstemp(temp);
+  if (fd >= 0) {
+    const bool wrote = write(fd, muted ? "1" : "0", 1) == 1 && fchmod(fd, 0644) == 0;
+    if (close(fd) == 0 && wrote && std::rename(temp, path) == 0) { return; }
+    unlink(temp);
+  }
+  unlink(path);
+}
+
 const std::string kSpeechRecognizerWebvizName = "speechrecognizersys";
 }
 
@@ -161,6 +181,8 @@ void MicDataSystem::Init(const Anim::RobotDataLoader& dataLoader)
   
   if( Util::FileUtils::FileExists(_persistentFolder + kMicSettingsFile) ) {
     ToggleMicMute();
+  } else {
+    PublishMicMute(false);
   }
   
 #if ANKI_DEV_CHEATS
@@ -770,11 +792,7 @@ void MicDataSystem::ToggleMicMute()
   // and recognizers methods, therefore, saving CPU. However, mic threads are still runing.
   _micMuted = !_micMuted;
   _micDataProcessor->MuteMics(_micMuted);
-  // WallyOS: /tmp/wally_mic_muted (1 or 0), so the engine knows not to ask a question while he can't hear
-  if( FILE* fp = fopen("/tmp/wally_mic_muted", "w") ) {
-    fputs(_micMuted ? "1" : "0", fp);
-    fclose(fp);
-  }
+  PublishMicMute(_micMuted);
   
   // play audio event for changing mic mute state
   auto* audioController = _context->GetAudioController();

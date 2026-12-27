@@ -562,6 +562,9 @@ enum uint_16 BehaviorID {
 
   // victorBehaviorTree
   WireTest,
+
+  // Appended to preserve existing behavior IDs.
+  WallySocialGreeting,
 }
 
 }

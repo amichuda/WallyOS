@@ -1,0 +1,15 @@
+{
+  "behaviorID": "WallySocialGreeting",
+  "behaviorClass": "WallyReaction",
+  "trigger": "social",
+  "wantsToBeActivatedCondition": {
+    "conditionType": "Compound",
+    "and": [
+      { "conditionType": "Compound", "not": { "conditionType": "IsNightTime" } },
+      { "conditionType": "RoomLit" },
+      { "conditionType": "OffTreadsState", "targetState": "OnTreads", "minTimeSinceChange_ms": 4000 }
+    ]
+  },
+  "texts": ["Hi!", "Hello!"],
+  "cooldown_s": 45.0
+}

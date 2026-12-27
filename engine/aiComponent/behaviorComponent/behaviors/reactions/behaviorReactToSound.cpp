@@ -103,6 +103,7 @@ BehaviorReactToSound::BehaviorReactToSound( const Json::Value& config ) :
 void BehaviorReactToSound::InitBehavior()
 {
   _iVars.voiceCommandBehavior = GetBEI().GetBehaviorContainer().FindBehaviorByID( BEHAVIOR_ID(TriggerWordDetected) );
+  _iVars.socialGreeting = GetBEI().GetBehaviorContainer().FindBehaviorByID( BEHAVIOR_ID(WallySocialGreeting) );
 
   BehaviorID reactionId;
   if ( BehaviorTypesWrapper::BehaviorIDFromString( _iVars.reactionBehaviorString, reactionId ) )
@@ -204,7 +205,12 @@ void BehaviorReactToSound::BehaviorUpdate()
   {
     if ( kInvalidMicDirectionIndex != _triggeredDirection )
     {
-      if ( _iVars.waitForName && isListening )
+      // A greeting already answered this sound. Do not also turn toward it.
+      if ( _iVars.waitForName && _iVars.socialGreeting && _iVars.socialGreeting->IsActivated() )
+      {
+        ClearTriggerDirection();
+      }
+      else if ( _iVars.waitForName && isListening )
       {
         if ( !_wasListening )
         {
