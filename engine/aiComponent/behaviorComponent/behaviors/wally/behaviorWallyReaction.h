@@ -21,6 +21,7 @@
 #define __Engine_Behaviors_BehaviorWallyReaction_H__
 
 #include "engine/aiComponent/behaviorComponent/behaviors/iCozmoBehavior.h"
+#include "engine/components/mics/socialDiagnostics.h"
 
 #include <deque>
 #include <string>
@@ -47,6 +48,8 @@ protected:
   }
   virtual void GetBehaviorJsonKeys(std::set<const char*>& expectedKeys) const override;
   virtual void OnBehaviorActivated() override;
+  virtual void OnBehaviorDeactivated() override;
+  virtual void OnBehaviorLeftActivatableScope() override;
   virtual void BehaviorUpdate() override;
   virtual void AlwaysHandleInScope(const RobotToEngineEvent& event) override;
 
@@ -64,7 +67,13 @@ private:
   void UpdateTickle(float now);
   void UpdatePeekaboo(float now);
   void UpdateHot(float now);
-  bool SocialContext(float now) const;
+  using Context = SocialDiagnostics::Context;
+  Context SocialContext(float now) const;
+  void UpdateDiagnostics(float now, Context state, const char* gateState);
+  SocialDiagnostics _diagnostics;
+  SocialSnapshot _snapshot;
+  float _nextDiagnostics_s = 0.f;
+  bool _socialOptIn = false;
   bool SocialReady(float now) const;
   void UpdateSocial(float now);
   bool _socialEnabled = false;

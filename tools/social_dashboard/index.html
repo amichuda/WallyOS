@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Greeting monitor · WallyOS</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#9df2c2;--muted:#a2b4b3;--line:#314042;--card:#172224;--warm:#f9cb86}
+body{margin:0;background:#0d1517;color:#edf6f5;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(100% - 36px,945px);margin:0 auto;padding:26px 0}
+header,.row,.brand,.pill,.filters,.key{display:flex;align-items:center;gap:10px}
+header,.row{justify-content:space-between}header{padding-bottom:23px;border-bottom:1px solid var(--line)}
+.brand{font-weight:680;font-size:18px;letter-spacing:-.6px}.mark{display:flex;align-items:center;justify-content:center;gap:5px;width:37px;height:27px;border:1px solid #52736c;border-radius:9px}
+.mark i{width:7px;height:14px;border-radius:3px;background:var(--mint);box-shadow:0 0 8px #91ffcf45}
+.pill,small,footer,.hint{color:var(--muted);font-size:13px}.pill{border:1px solid var(--line);padding:5px 12px;border-radius:24px}
+.pill:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+.live{color:var(--mint)}.demo{color:var(--warm)}
+h1,h2,p{margin:0}h1{font-size:clamp(28px,5vw,41px);letter-spacing:-1.6px;line-height:1.2;margin:25px 0 18px}
+h2{font-size:19px;letter-spacing:-.45px}p{color:var(--muted)}.label{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:21px 23px}
+#current{background:linear-gradient(105deg,#19342f,#172627);border-color:#37534c;gap:16px}
+#current h2{color:var(--mint);font-size:24px;margin:4px 0 3px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0 24px}
+.metric b{font-weight:590;font-size:clamp(25px,4vw,35px);letter-spacing:-1px;display:block;margin:3px 0}
+.metric p{font-size:13px}.metric span{color:var(--muted);font-size:16px;margin-left:4px;letter-spacing:0}
+section{margin:12px 0}.key{font-size:12px;color:var(--muted);flex-wrap:wrap}.key i{height:8px;width:14px;background:var(--mint);display:inline-block;border-radius:2px}
+.key i.blue,.bar .blue{background:#80b7fd}.track{height:12px;background:#263638;border-radius:4px;overflow:hidden;margin:12px 0 6px}
+.bar{display:flex;height:100%}.bar i{background:var(--mint)}
+button,select{font:inherit;color:inherit;background:#182525;border:1px solid #46615e;border-radius:9px;padding:7px 11px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--mint)}
+button:hover,button[aria-pressed=true]{background:#294b42;color:var(--mint)}
+.filters{gap:4px}.filters button{font-size:13px;padding:5px 10px}
+#events{padding:0;list-style:none;margin:12px 0 0}
+li{display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0}
+li:last-child{padding-bottom:0}li:before{content:'';width:8px;height:8px;border-radius:50%;background:var(--warm)}
+li.good:before{background:var(--mint)}li.empty:before{background:var(--muted)}li small{display:block}
+li strong{font-size:14px;font-weight:600}li b{font-size:14px;font-weight:550;color:var(--muted)}
+footer{margin:18px 3px}.wrap{flex-wrap:wrap}[hidden]{display:none!important}
+@media(max-width:610px){main{width:calc(100% - 26px);padding:18px 0}header{padding-bottom:16px}.card{padding:16px}.metrics{gap:6px}.metric{padding:12px 9px}.metric p{font-size:11px}.metric .label{font-size:10px;letter-spacing:.6px}.metric span{font-size:12px}.metric b{font-size:24px}.filters button{font-size:12px}.hint{font-size:12px}li{gap:8px}#current h2{font-size:21px}li b{font-size:12px}}
+</style>
+<main>
+<header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>WallyOS</div><span class="pill" id="status">Connecting</span></header>
+<h1>Greeting monitor</h1>
+<div class="card row wrap" id="current">
+<div aria-live="polite"><div class="label">Current state</div><h2 id="state">Waiting for Vector</h2><p id="why">Checking for a fresh reading.</p></div>
+<select hidden id="scenario" aria-label="Preview a sample state"><option value="cooldown">After a greeting</option><option value="no_face">No face</option><option value="armed">Ready for sound</option><option value="muted">Mic muted</option><option value="command">Voice command</option><option value="moving">Moving</option><option value="offline">Disconnected</option></select>
+</div>
+<div class="metrics">
+<div class="card metric"><div class="label">Played</div><b id="played">—</b><p>Playback starts</p></div>
+<div class="card metric"><div class="label">Skipped</div><b id="blocked">—</b><p>Rejected sounds</p></div>
+<div class="card metric"><div class="label">Last reply</div><b id="delay">—</b><p>Time to playback</p></div>
+</div>
+<section class="card">
+<div class="row wrap"><h2>Latest playback</h2><div class="key"><i></i><span id="dec">Decision</span><i class="blue"></i><span id="tts">Speech prep</span></div></div>
+<div class="track"><div class="bar"><i id="d"></i><i class="blue" id="t"></i></div></div>
+<p class="hint" id="timing">Waiting for a playback measurement.</p>
+</section>
+<section class="card">
+<div class="row wrap"><h2>Recent decisions</h2><div class="filters" aria-label="Filter recent decisions"><button aria-pressed="true" data-mode="all">All</button><button aria-pressed="false" data-mode="replies">Replies</button><button aria-pressed="false" data-mode="skips">Skipped</button></div></div>
+<ul id="events"></ul>
+</section>
+<footer id="note">Read-only · Up to eight recent decisions · No audio, photos or transcripts in this view.</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const demo=location.protocol==='file:';
+const states={
+  cooldown:['Cooling down','Vector leaves a pause between greetings.'],
+  armed:['Ready for a greeting','Face in view. Try a short “hi” from the front.'],
+  no_face:['Waiting for a face','No face detected in the last 400 ms.'],
+  command:['Voice command takes priority','A voice interaction is active or just ended.'],
+  disabled:['Greetings off','Enable greetings separately on Vector.'],
+  muted:['Microphone unavailable','Muted or missing an explicit unmuted signal.'],
+  asleep:['Asleep','Greetings wait until Vector is awake.'],
+  moving:['Vector is moving','Greetings resume when Vector is still.'],
+  settling:['Waiting for quiet','A brief quiet interval arms the detector.'],
+  stale:['Waiting for fresh sound data','No recent usable microphone signal.'],
+  unavailable:['Sensors unavailable','The engine has no microphone or sleep information.'],
+  burst:['Sound detected','Checking the duration of a sound from the front.'],
+  pause:['Waiting for a pause','Listening for the end of the sound.'],
+  ready:['Ready to reply','Waiting for the behavior dispatcher.'],
+  replying:['Reply requested','The speech action is active.'],
+  connecting:['Connecting','Waiting for a robot snapshot.'],
+  waiting:['Checking freshness','Waiting for the next heartbeat.'],
+  off:['Diagnostics unavailable','Check the opt-in flag, file permissions and behavior scope.'],
+  offline:['Connection ended','Check the SSH connection and restart the viewer.'],
+  stale_feed:['Updates stopped','Waiting for new data. Old readings have been hidden.'],
+  invalid:['Unexpected data','Check that the viewer and firmware versions match.']
+};
+const kinds={
+ no_face:['Face lost','The face left view before Vector could reply.'],
+ asleep:['Fell asleep','The detector paused when Vector fell asleep.'],
+ moving:['Movement began','The robot started moving before replying.'],
+ command:['Command took priority','A voice interaction interrupted the detector.'],
+ unavailable:['Sensor unavailable','Required sensor data became unavailable.'],
+ cooldown:['Cooling down','Another greeting started recently.'],
+ muted:['Microphone unavailable','The unmuted signal was lost.'],
+ disabled:['Greetings switched off','The greeting setting changed.'],
+ played:['Greeting played','Front sound followed by quiet. Playback signaled.'],
+ pending:['Greeting requested','Waiting for the speech system.'],
+ unconfirmed:['Playback unconfirmed','Action ended without a playback signal.'],
+ short:['Sound too short','Less than 120 ms between peaks.'],
+ long:['Sound too long','The burst exceeded 1.2 seconds.'],
+ direction:['Outside the front cone','Direction was off-axis or unknown.'],
+ noise:['Voice activity missing','A loud sound lacked the activity signal.'],
+ echo:['Speaker active','Vector’s own audio interrupted detection.'],
+ expired:['Reply window closed','The behavior did not activate in time.'],
+ gap:['Signal interrupted','A sample was stale, missing or invalid.']
+};
+let mode='all',last=null;
+function render(data){
+ last=data;
+ const connected=Boolean(data.state);
+ const state=data.state||data.status, info=states[state]||states.invalid;
+ $('status').textContent=demo?'Demo · sample data':connected?'Live · local':'No live data';
+ $('status').className='pill '+(demo?'demo':connected?'live':'');
+ $('state').textContent=info[0]+(state==='cooldown'?' · '+data.remaining+' s':'');
+ $('why').textContent=info[1];
+ $('played').textContent=data.played??'—';$('blocked').textContent=data.blocked??'—';
+ const events=data.events||[], recent=events.find(e=>e[0]==='played');
+ const [,dec,total]=recent||['',0,0];
+ $('delay').textContent=total?total+' ms':'—';
+ $('d').style.width=(total?100*dec/total:0)+'%';$('t').style.width=(total?100*(total-dec)/total:0)+'%';
+ $('dec').textContent='Decision'+(total?' '+dec+' ms':'');
+ $('tts').textContent='Speech prep'+(total?' '+(total-dec)+' ms':'');
+ $('timing').textContent=total?'From receipt of the last sound peak to the playback signal. Speaker delay is extra.':'No playback signal in the recent decisions.';
+ const list=$('events');list.replaceChildren();
+ for(const [kind,decision,playback] of events){
+   if(mode!=='all'&&(mode==='replies')!==Boolean(decision))continue;
+   const li=document.createElement('li'),label=document.createElement('div'),title=document.createElement('strong'),desc=document.createElement('small'),val=document.createElement('b');
+   if(playback)li.className='good';
+   [title.textContent,desc.textContent]=kinds[kind];label.append(title,desc);
+   val.textContent=playback?playback+' ms':decision?'Requested':'Skipped';
+   li.append(label,val);list.append(li);
+ }
+ if(!list.childElementCount){const li=document.createElement('li');li.className='empty';li.textContent=connected?'No matching decisions yet.':'No current decisions.';list.append(li)}
+}
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+ mode=b.dataset.mode;document.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));if(last)render(last);
+});
+if(demo){
+ $('scenario').hidden=false;
+ $('scenario').onchange=()=>{const s=$('scenario').value;render(s==='offline'?{status:'offline'}:{state:s,remaining:32,played:3,blocked:4,requested:3,events:[['played',483,638],['direction',0,0],['short',0,0],['played',467,624],['echo',0,0],['long',0,0],['played',490,662]]})};
+ $('scenario').onchange();
+}else{
+ async function poll(){
+   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),2500);
+   try{
+     const res=await fetch('/state',{headers:{'X-Wally-View':'1'},cache:'no-store',signal:ctl.signal});
+     if(!res.ok)throw Error();render(await res.json());
+   }catch{render({status:'offline'})}
+   finally{clearTimeout(timer);setTimeout(poll,1000)}
+ }
+ poll();
+}
+</script>
+</html>
