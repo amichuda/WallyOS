@@ -41,7 +41,7 @@ fi
 /bin/fault-code-clear
 
 #
-# WallyOS background services (network name, remote log, vitals, crash note, robot count): one instance,
+# WallyOS background services (network name, vitals, crash note, local reports): one instance,
 # as its own unit so it keeps running after this script
 #
 if ! systemctl is-active --quiet wally-services; then

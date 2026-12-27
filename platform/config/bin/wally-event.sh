@@ -10,8 +10,24 @@
 
 [ $# -gt 0 ] || exit 0
 h=$(tr -d ' \t\r\n' < /data/data/server_config.json 2> /dev/null | sed -n 's/.*"chipper":"\([^":]*\).*/\1/p')
-case "$h" in *.local|[0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; *) exit 0 ;; esac
+# Restrict reports to the standard Wire-Pod name or canonical private IPv4.
+# Reject other names, malformed addresses and curl URL expansion characters.
+if [ "$h" != escapepod.local ]; then
+  case "$h" in ''|*[!0-9.]*) exit 0 ;; esac
+  printf '%s\n' "$h" | awk -F '[.]' '
+    NF != 4 { exit 1 }
+    {
+      for (i=1; i<=4; i++)
+        if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i+0 > 255) exit 1
+      if (!($1 == 10 || ($1 == 172 && $2 >= 16 && $2 <= 31) ||
+            ($1 == 192 && $2 == 168))) exit 1
+    }' || exit 0
+fi
+if [ "$1" = --host ]; then
+  printf '%s\n' "$h"
+  exit 0
+fi
 esn=$(/bin/emr-cat e 2> /dev/null)
 body=$(printf '%s\n' "$@")
-exec curl -s -m 5 -o /dev/null -X POST -H 'Content-Type: text/plain' --data-binary "$body" \
+exec curl -q --noproxy '*' -s -m 5 -o /dev/null -X POST -H 'Content-Type: text/plain' --data-binary "$body" \
      "http://$h:8080/api-sdk/wally_event?serial=$esn"

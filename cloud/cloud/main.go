@@ -196,7 +196,7 @@ func main() {
 		process.AddTestReceiver(testRecv)
 	}
 	process.AddIntentWriter(&voice.IPCMsgSender{Conn: aiSock})
-	voiceOpts := []voice.Option{voice.WithChunkMs(120), voice.WithSaveAudio(true)}
+	voiceOpts := []voice.Option{voice.WithChunkMs(120), voice.WithSaveAudio(false)}
 	var options []cloudproc.Option
 	options = append(options, platformOpts...)
 	voiceOpts = append(voiceOpts, voice.WithCompression(true))
@@ -207,10 +207,8 @@ func main() {
 	}
 
 	if err := config.SetGlobal(""); err != nil {
-		log.Println("Could not load server config! This is not good!:", err)
-		if certErrorFunc != nil && certErrorFunc() {
-			return
-		}
+		log.Println("Local Wire-Pod configuration required:", err)
+		return
 	}
 
 	options = append(options, cloudproc.WithVoice(process))

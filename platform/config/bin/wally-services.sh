@@ -4,12 +4,9 @@
 #
 # WallyOS background services, run as root (started once by vic-init.sh as the transient unit wally-services):
 #   - network name: he answers to Vector-XXXX.local and to a second name (default Wally.local)
-#   - remote log: streams his log to wire-pod, which keeps 7 days (or to a log server of your own, or off)
 #   - vitals: one line a minute in his log (CPU, memory, temperatures, battery)
 #   - crash note: a line in his log when a new crash dump is written (the dump itself stays on the robot)
-#   - robot count: once a day, an anonymous "I'm running WallyOS" ping (always on)
 #   - settings report: the settings saved here, sent to the wire-pod on the local network for its robot page,
-#     with the state of a WallyOS update started by wire-pod's "Update" (wally-update.sh)
 #   - custom face overlay: the picture uploaded in wire-pod, fetched while the face overlay setting is custom
 #   - state report: asleep, battery, CPU and head temperature for wire-pod's Home Assistant sensors (docs/wirepod-interface.md)
 # Settings are files in persistent/wally/, written by the engine when wire-pod's robot page changes them
@@ -19,9 +16,6 @@
 P=/data/data/com.anki.victor/persistent/wally
 S=/data/wally-services                       # this script's own state
 mkdir -p "$S"
-
-# robot count (always on)
-COUNT_URL=https://wallyos-count.pc5-results.workers.dev/v1/ping
 
 get() { [ -f "$P/$1" ] && head -c 100 "$P/$1" | tr -d '\r\n'; }
 say() { logger -t wally-services "$*"; }
@@ -38,39 +32,8 @@ apply_name() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# remote log
-LOG_DEST=""
-LOG_PID=""
-LOG_FIRST=1
-# The log goes to wire-pod by default (it keeps 7 days per robot, port 8085); "off" or a host:port of your own also work.
-wirepod_host() {
-  h=$(tr -d ' \t\r\n' < /data/data/server_config.json 2> /dev/null | sed -n 's/.*"chipper":"\([^":]*\).*/\1/p')
-  case "$h" in *.local|[0-9]*.[0-9]*.[0-9]*.[0-9]*) echo "$h" ;; esac
-}
-remote_log() {
-  dest=$(get remote_log)
-  case "$dest" in
-    off) dest="" ;;
-    ""|wire-pod) h=$(wirepod_host); dest=""; [ -n "$h" ] && dest="$h:8085" ;;
-  esac
-  if [ -n "$LOG_PID" ] && { [ "$dest" != "$LOG_DEST" ] || ! kill -0 "$LOG_PID" 2> /dev/null; }; then
-    kill "$LOG_PID" 2> /dev/null
-    LOG_PID=""
-  fi
-  LOG_DEST="$dest"
-  if [ -z "$LOG_PID" ] && [ -n "$dest" ]; then
-    host=${dest%:*}; port=${dest##*:}
-    lines=0
-    [ "$LOG_FIRST" = 1 ] && lines=1000          # the boot, on the first connection
-    esn=$(/bin/emr-cat e 2> /dev/null)
-    { echo "#wally esn=$esn"
-      tail -n $lines -F /var/log/messages 2> /dev/null |
-        awk 'BEGIN { us = sprintf("%c", 31) } { gsub(us, " "); print "<14>wally: " $0; fflush() }'; } |
-      nc "$host" "$port" &
-    LOG_PID=$!
-    LOG_FIRST=0
-  fi
-}
+# Use the same destination policy for events, settings and overlay downloads.
+wirepod_host() { sh /anki/bin/wally-event.sh --host; }
 
 # ---------------------------------------------------------------------------------------------------------------
 # vitals
@@ -112,80 +75,6 @@ crash_note() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# robot count: version, country (the server uses its own lookup of the connection; the time zone is only a fallback) and a code that changes every day and can't be traced back
-# to the robot. Three times a day, at a random time in the first 15 minutes after 00:00, 08:00 and 16:00 (UTC), or as soon
-# as he is on if he was off then; if it fails, again every hour until it gets through. The server counts each robot once a
-# day and keeps his newest version, so a robot that updated overnight shows the new version the same day.
-country() {
-  tz=$(cat /data/etc/timezone 2> /dev/null)
-  c=""
-  [ -n "$tz" ] && c=$(awk -F'\t' -v tz="$tz" '$3 == tz {print $1; exit}' /usr/share/zoneinfo/zone.tab 2> /dev/null)
-  case "$c" in [A-Z][A-Z]) echo "$c" ;; *) echo "??" ;; esac
-}
-robot_count() {
-  [ "$(date -u +%Y)" -ge 2026 ] || return            # the clock isn't set yet
-  today=$(date -u +%Y-%m-%d)
-  now=$(( $(date -u +%s) % 86400 ))
-  slot="$today/$(( now / 28800 ))"                    # 0: from 00:00, 1: from 08:00, 2: from 16:00
-  set -- $(cat "$S/count" 2> /dev/null)              # slot due_seconds tries done
-  if [ "$1" != "$slot" ]; then
-    set -- "$slot" $(( now / 28800 * 28800 + $(awk -v s=$$ 'BEGIN { srand(); srand(srand() + s); print int(rand() * 900) }') )) 0 0
-    echo "$*" > "$S/count"
-  fi
-  [ "$4" = 1 ] && return
-  [ "$now" -ge "$2" ] || return
-  esn=$(/bin/emr-cat e 2> /dev/null)
-  id=$(printf 'wallyos-count|%s|%s' "$esn" "$today" | sha256sum | cut -c1-16)
-  ver=$(cat /etc/wallyos-version 2> /dev/null); [ -n "$ver" ] || ver=dev
-  code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-         --data "{\"v\":\"$ver\",\"c\":\"$(country)\",\"id\":\"$id\"}" "$COUNT_URL" 2> /dev/null)
-  case "$code" in
-    2*) echo "$slot $2 $(( $3 + 1 )) 1" > "$S/count"; say "robot count: counted ($ver)" ;;
-    *)  echo "$slot $(( now + 3600 )) $(( $3 + 1 )) 0" > "$S/count" ;;   # try again in an hour
-  esac
-}
-
-# ---------------------------------------------------------------------------------------------------------------
-# WallyOS update state for wire-pod's robot page: idle (also up to date), checking, downloading:<percent>, restarting
-# (installed, restarting to finish), blocked:<devtools|user|system>, error:<code> <text>. "Update" runs
-# wally-update.sh, which writes /tmp/wally_update_state; update-engine keeps its progress in /run/update-engine.
-# An update the hourly check installed waits for his next restart and reads idle: "Update" then restarts him.
-update_state() {
-  U=/run/update-engine
-  [ "$(cat "$U/phase" 2> /dev/null)" = restarting ] && { echo restarting; return; }
-  asked=0 what="" detail=""
-  [ -f /tmp/wally_update_state ] && read -r asked what detail < /tmp/wally_update_state   # time state [detail]
-  case "$asked" in ''|*[!0-9]*) asked=0 ;; esac
-  if systemctl -q is-active update-engine.service; then
-    if [ "$(cat "$U/phase" 2> /dev/null)" = download ]; then
-      exp=$(cat "$U/expected-size" 2> /dev/null); got=$(cat "$U/progress" 2> /dev/null)
-      case "$exp$got" in ''|*[!0-9]*) echo downloading:0; return ;; esac
-      [ "$exp" -gt 0 ] && echo "downloading:$(( got * 100 / exp ))" || echo downloading:0
-      return
-    fi
-    # just started by "Update" (it skips the wait); the hourly check's random wait is not shown
-    [ "$what" = started ] && [ $(( $(date +%s) - asked )) -lt 300 ] && { echo checking; return; }
-    echo idle; return
-  fi
-  case "$what" in
-    restarting) echo restarting; return ;;
-    blocked) echo "blocked:$detail"; return ;;
-    error) echo "error:$detail" | tr -d '<>"'"'"'&' | cut -c1-60; return ;;
-    started)
-      # the run "Update" started has ended (its exit code is newer than the request; 0 = installed or up to date)
-      if [ -f "$U/exit_code" ] && [ "$(stat -c %Y "$U/exit_code")" -ge "$asked" ]; then
-        code=$(cat "$U/exit_code"); err=$(head -c 40 "$U/error" 2> /dev/null | tr -d '\r\n')
-        [ "$code" = 0 ] && { echo idle; return; }
-        echo "error:$code $err" | tr -d '<>"'"'"'&' | cut -c1-60
-        return
-      fi
-      [ $(( $(date +%s) - asked )) -lt 120 ] && { echo checking; return; }   # still starting
-      ;;
-  esac
-  echo idle
-}
-
-# ---------------------------------------------------------------------------------------------------------------
 # custom face overlay: while the face overlay setting is "custom", fetch the picture uploaded in wire-pod (a JPEG:
 # starts with FF D8 FF, at most 256 KB) into /data/data/customFaceOverlay.jpg when wire-pod has a newer one; vic-anim
 # reloads it
@@ -196,7 +85,7 @@ overlay_fetch() {
   dst=/data/data/customFaceOverlay.jpg tmp=/data/data/customFaceOverlay.jpg.new
   set --
   [ -f "$dst" ] && set -- -z "$dst"
-  code=$(curl -s -m 10 --max-filesize 262144 "$@" -o "$tmp" -w '%{http_code}' \
+  code=$(curl -q --noproxy '*' -s -m 10 --max-filesize 262144 "$@" -o "$tmp" -w '%{http_code}' \
          "http://$host:8080/api-sdk/face_overlay_image?serial=$esn" 2> /dev/null)
   if [ "$code" = 200 ] && [ -s "$tmp" ] && [ "$(head -c 3 "$tmp" | od -b | head -n 1 | tr -s ' ' | cut -d' ' -f2-4)" = "377 330 377" ]; then
     chmod 644 "$tmp" && mv -f "$tmp" "$dst" && say "custom face overlay updated"
@@ -214,7 +103,7 @@ fps60=$([ -f "$P/fps60" ] && echo on || echo off)
 speech_glow=$(get speech_glow)
 question_len=$(get question_len)
 net_name=$(get net_name)
-remote_log=$(get remote_log)
+remote_log=off
 speech_level=$(get speech_level)
 button_press=$(get button_press)
 light_pack=$(get light_pack)
@@ -225,18 +114,18 @@ scanlines=$(get scanlines)
 face_overlay=$(get face_overlay)
 face_overlay_opacity=$(get face_overlay_opacity)
 startle_wait=$(get startle_wait)
-update=$(update_state)
+update=blocked:system
 light_custom=$([ -f "$P/light_custom.json" ] && tr -d '\r\n' < "$P/light_custom.json" || echo '{}')
 version=$(cat /etc/wallyos-version 2> /dev/null)
 os_version=$(cat /etc/os-version 2> /dev/null)
-features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power,update,scanlines,face_overlay,startle_wait"
+features=notify,button_press,light_packs,events,habitat,state_push,styles,sleep_times,power,scanlines,face_overlay,startle_wait"
   host=$(wirepod_host); [ -n "$host" ] || return
   sum=$(printf '%s' "$b" | sha256sum | cut -c1-12)
   now=$(date +%s)
   set -- $(cat "$S/report" 2> /dev/null)             # sum time
   [ "$1" = "$sum" ] && [ $(( now - ${2:-0} )) -lt 300 ] && return
   esn=$(/bin/emr-cat e 2> /dev/null)
-  curl -s -m 5 -o /dev/null -X POST -H 'Content-Type: text/plain' --data-binary "$b" \
+  curl -q --noproxy '*' -s -m 5 -o /dev/null -X POST -H 'Content-Type: text/plain' --data-binary "$b" \
        "http://$host:8080/api-sdk/wally_report?serial=$esn" 2> /dev/null
   echo "$sum $now" > "$S/report"
 }
@@ -290,34 +179,16 @@ state_report() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-# once, on the first start of WallyOS 1.3.5 or later: drop a "don't auto-update" flag left by WireOS or Viccyware
-# (it would silently block WallyOS updates). The marker keeps a flag set again later on WallyOS.
-clear_old_no_update() {
-  [ -f "$P/no_update_flag_cleared" ] && return
-  if [ ! -d "$P" ]; then
-    mkdir -p "$P" || return
-    chown "$(stat -c %u:%g "${P%/*}")" "$P"      # the engine writes here too
-  fi
-  if [ -e /data/data/user-do-not-auto-update ]; then
-    rm -f /data/data/user-do-not-auto-update && say "removed the don't-auto-update flag left by an earlier firmware"
-  fi
-  [ -e /data/data/user-do-not-auto-update ] && return   # try again next start
-  date +%s > "$P/no_update_flag_cleared"
-}
-clear_old_no_update
-
 say "started"
 tick=0
 while :; do
   apply_name
-  remote_log
   overlay_fetch
   report_settings
   state_report
   if [ $(( tick % 4 )) = 0 ]; then
     vitals
     crash_note
-    robot_count
   fi
   tick=$(( tick + 1 ))
   sleep 15

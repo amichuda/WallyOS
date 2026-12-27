@@ -2,8 +2,12 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"io/ioutil"
+	"net"
+	"net/netip"
 	"os"
+	"strconv"
 
 	"github.com/digital-dream-labs/vector-cloud/internal/fsroot"
 )
@@ -51,7 +55,7 @@ var wirepodFilename = "/data/data/server_config.json"
 // is blank, a known hardcoded location for server_config.json on the robot is used.
 func LoadURLs(filename string) (*URLs, error) {
 	if filename == "" {
-		if _, err := os.Open(fsroot.RobotPath(wirepodFilename)); err != nil {
+		if _, err := os.Stat(fsroot.RobotPath(wirepodFilename)); os.IsNotExist(err) {
 			filename = fsroot.RobotPath(defaultFilename)
 		} else {
 			filename = fsroot.RobotPath(wirepodFilename)
@@ -65,5 +69,30 @@ func LoadURLs(filename string) (*URLs, error) {
 	if err := json.Unmarshal(buf, &urls); err != nil {
 		return nil, err
 	}
+	if !urls.localOnly() {
+		return nil, errors.New("expected one local Wire-Pod host and no offboard vision")
+	}
 	return &urls, nil
+}
+
+// Match the two layouts produced by Wire-Pod setup. This is a configuration
+// check, not a substitute for network isolation or authentication.
+func (u URLs) localOnly() bool {
+	host, port, err := net.SplitHostPort(u.Chipper)
+	if err != nil || u.Chipper != host+":"+port {
+		return false
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return false
+	}
+	if host != "escapepod.local" {
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.Is4() || !ip.IsPrivate() {
+			return false
+		}
+	}
+	return u.Token == u.Chipper && u.JDocs == u.Chipper &&
+		(u.Check == host+"/ok" || u.Check == host+"/ok:80") &&
+		(u.OffboardVision == nil || *u.OffboardVision == "")
 }

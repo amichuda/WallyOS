@@ -144,23 +144,12 @@ static void write_status(const char *path, const std::string &v)
   }
 }
 
-// WallyOS: "Update" on wire-pod's robot page (/anki/bin/wally-update.sh) leaves this marker: once the update is
-// installed he restarts straight away to finish. Without it (the hourly check) the new version starts at his next restart.
-static const char *UPDATE_NOW_MARKER = "/tmp/wally_update_now";
-
 static void die(int code, const std::string &text)
 {
-  ::unlink(UPDATE_NOW_MARKER);
   write_status(ERROR_FILE, text);
   std::cerr << "error: " << text << std::endl;
   ::unlink(BOOT_STAGING);
   exit(code);
-}
-
-static bool file_exists(const std::string &p)
-{
-  struct stat st;
-  return (stat(p.c_str(), &st) == 0);
 }
 
 static bool ensure_status_dir()
@@ -194,71 +183,6 @@ static std::string run_command_capture_stdout(const std::string &cmd)
   }
   pclose(f);
   return out;
-}
-
-static std::string get_prop(const std::string &prop)
-{
-  std::string cmd = "/usr/bin/getprop " + prop;
-  std::string o = run_command_capture_stdout(cmd);
-  while (!o.empty() && (o.back() == '\n' || o.back() == '\r'))
-    o.pop_back();
-  return o;
-}
-
-static void append_device_info_to_url(std::string &url)
-{
-  std::string osv = get_prop("ro.anki.version");
-  std::string vv = get_prop("ro.anki.victor.version");
-  std::string vt = get_prop("ro.build.target");
-  std::string esn = get_prop("ro.serialno");
-
-  if (url.find('?') == std::string::npos)
-  {
-    url += '?';
-  }
-  else if (url.back() != '&')
-  {
-    url += '&';
-  }
-
-  url += "emresn=" + esn + "&ankiversion=" + osv + "&victorversion=" + vv + "&victortarget=" + vt;
-}
-
-static std::string construct_auto_update_url()
-{
-  const char *dev_base_url_env = getenv("UPDATE_ENGINE_ANKIDEV_BASE_URL");
-  const char *base_url_env = getenv("UPDATE_ENGINE_BASE_URL");
-
-  std::string base_url;
-  if (dev_base_url_env)
-  {
-    base_url = dev_base_url_env;
-  }
-  else if (base_url_env)
-  {
-    base_url = base_url_env;
-  }
-  else
-  {
-    return "";
-  }
-
-  const char *ota_type_env = getenv("UPDATE_ENGINE_OTA_TYPE");
-  std::string ota_type = ota_type_env ? ota_type_env : "diff";
-
-  std::string os_version = get_prop("ro.anki.version");
-  if (os_version.empty())
-  {
-    return "";
-  }
-
-  // .rstrip("ud")
-  if (os_version.length() >= 2 && os_version.substr(os_version.length() - 2) == "ud")
-  {
-    os_version.resize(os_version.length() - 2);
-  }
-
-  return base_url + ota_type + "/" + os_version + ".ota";
 }
 
 static std::map<std::string, std::map<std::string, std::string>> parse_ini(const std::string &content)
@@ -313,15 +237,6 @@ static std::map<std::string, std::map<std::string, std::string>> parse_ini(const
     }
   }
   return ret;
-}
-
-bool should_inhibit()
-{
-  if (file_exists("/anki-devtools") || file_exists("/data/data/user-do-not-auto-update") || file_exists("/etc/do-not-auto-update"))
-  {
-    return true;
-  }
-  return false;
 }
 
 static std::string get_slot_name(const std::string &partition, char slot)
@@ -485,37 +400,21 @@ int main(int argc, char **argv)
     {
       url = env;
     } else {
-      std::cout << "performing auto-update...\n";
+      std::cout << "checking update policy...\n";
       url = "auto";
     }
   }
 
-  const bool is_auto = (url == "auto");
-
-  if (url == "auto")
+  // Ignore timer and dashboard checks before network or filesystem work.
+  // Explicit URLs for manual installation still follow the existing path.
+  if (url.empty() || url == "auto")
   {
-    if (should_inhibit()) {
-      die(200, "auto-update inhibited");
-    }
-    url = construct_auto_update_url();
-    if (url.empty())
-    {
-      die(2, "UPDATE_ENGINE_BASE_URL empty or ro.anki.version bad");
-    }
-    if (verbose)
-    {
-      std::cout << "auto-constructed URL: " << url << std::endl;
-    }
+    std::cout << "Automatic updates disabled in local privacy builds" << std::endl;
+    return 0;
   }
-  
+
   system("/usr/bin/rm -rf /run/update-engine");
   system("/usr/bin/mkdir /run/update-engine");
-
-  append_device_info_to_url(url);
-  if (verbose)
-  {
-    std::cout << "final URL with params: " << url << std::endl;
-  }
 
   if (!ensure_status_dir())
   {
@@ -549,31 +448,8 @@ int main(int argc, char **argv)
     }
     write_status(EXPECTED_DOWNLOAD_SIZE_FILE, content_length);
 
-    // WallyOS: the robot update files only hold an update for versions older than the newest release, so
-    // "not found" on the automatic URL means he is up to date: not an error. Other failures carry on and fail
-    // below as before.
-    std::string status_code;
-    std::istringstream hs(hdrs);
-    while (std::getline(hs, line))
-    {
-      if (line.compare(0, 5, "HTTP/") == 0)
-      {
-        std::istringstream ls(line);
-        std::string proto;
-        ls >> proto >> status_code;  // the last response counts (after redirects)
-      }
-    }
-    if (is_auto && status_code == "404")
-    {
-      ::unlink(ERROR_FILE);
-      ::unlink(UPDATE_NOW_MARKER);
-      write_status(PHASE_FILE, "up-to-date");
-      std::cout << "no update available\n";
-      return 0;
-    }
   }
 
-  // my dorm wifi is shitty
   std::string curl_cmd = "curl -L --silent --show-error --fail --retry 3 --connect-timeout 20 \"" + url + "\"";
   FILE *curl_pipe = popen(curl_cmd.c_str(), "r");
   if (!curl_pipe)
@@ -803,18 +679,6 @@ int main(int argc, char **argv)
   cmd += " set_active ";
   cmd += target_slot;
   system(cmd.c_str());
-
-  if (is_auto && file_exists(UPDATE_NOW_MARKER)) {
-    // WallyOS: "Update" from wire-pod (also pressed while the hourly check was downloading) restarts him at once
-    ::unlink(UPDATE_NOW_MARKER);
-    ::unlink(ERROR_FILE);
-    write_status(DONE_FILE, "1");
-    write_status(PHASE_FILE, "restarting");
-    std::cout << "update complete, restarting\n";
-    system("/bin/sync");
-    system("/sbin/reboot");
-    return 0;
-  }
 
   ::unlink(ERROR_FILE);
   write_status(DONE_FILE, "1");
