@@ -205,6 +205,11 @@ void SayTextAction::TtsCoordinatorStateCallback(const UtteranceState& state)
             "ttsID %d now state %d (%s)",
             _ttsID, state, EnumToString(state));
   _ttsState = state;
+  if (state == UtteranceState::Playing && _playbackObserver) {
+    auto notify = _playbackObserver;
+    _playbackObserver = nullptr;
+    notify();
+  }
 } // TtsCoordinatorStateCallback()
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

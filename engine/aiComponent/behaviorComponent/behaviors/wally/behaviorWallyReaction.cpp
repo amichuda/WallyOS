@@ -172,31 +172,70 @@ namespace {
   uint32_t EngineMs() { return (TimeStamp_t)BaseStationTimer::getInstance()->GetCurrentTimeStamp(); }
 }
 
-bool BehaviorWallyReaction::SocialContext(float now) const
+BehaviorWallyReaction::Context BehaviorWallyReaction::SocialContext(float now) const
 {
-  if (!GetBEI().HasMicComponent() || now < _cooldownUntil_s ||
-      !GetBEI().HasSleepTracker() || GetBEI().GetSleepTracker().IsAsleep()) { return false; }
+  if (!_socialOptIn) { return Context::Disabled; }
+  if (!_socialEnabled) { return Context::Muted; }
+  if (!GetBEI().HasMicComponent() || !GetBEI().HasSleepTracker()) { return Context::Unavailable; }
+  if (now < _cooldownUntil_s) { return Context::Cooldown; }
+  if (GetBEI().GetSleepTracker().IsAsleep()) { return Context::Asleep; }
   const auto& info = GetBEI().GetRobotInfo();
   const auto& intents = GetBehaviorComp<UserIntentComponent>();
-  if (info.GetMoveComponent().IsMoving() || intents.IsTriggerWordPending() ||
-      intents.IsAnyUserIntentPending() || intents.IsAnyUserIntentActive() || intents.IsCloudStreamOpen() ||
-      now - GetBEI().GetMicComponent().GetLastVoiceCommandTime() < 4.f) { return false; }
+  if (info.GetMoveComponent().IsMoving()) { return Context::Moving; }
+  if (intents.IsTriggerWordPending() || intents.IsAnyUserIntentPending() ||
+      intents.IsAnyUserIntentActive() || intents.IsCloudStreamOpen() ||
+      now - GetBEI().GetMicComponent().GetLastVoiceCommandTime() < 4.f) { return Context::Command; }
   Pose3d pose;
   const auto seen = GetBEI().GetFaceWorld().GetLastObservedFace(pose);
   const auto ts = info.GetLastMsgTimestamp();
-  return seen > 0 && ts >= seen && (TimeStamp_t)(ts - seen) < kSeenAge_ms;
+  return seen > 0 && ts >= seen && (TimeStamp_t)(ts - seen) < kSeenAge_ms ? Context::Open : Context::NoFace;
+}
+
+void BehaviorWallyReaction::UpdateDiagnostics(float now, Context state, const char* gateState)
+{
+  if (now < _nextDiagnostics_s) { return; }
+  const bool enabled = WallyMicFlags::FlagIs("/data/data/com.anki.victor/persistent/wally/social_diagnostics", '1');
+  _nextDiagnostics_s = now + (enabled ? 0.5f : 1.f);
+  _diagnostics.Enable(enabled);
+  const auto remaining = state == Context::Cooldown ? static_cast<uint32_t>(_cooldownUntil_s - now + 0.999f) : 0u;
+  _snapshot.Write(_diagnostics.Snapshot(state == Context::Open ? gateState :
+                                              SocialDiagnostics::Name(state), remaining));
+}
+
+void BehaviorWallyReaction::OnBehaviorDeactivated()
+{
+  if (_iConfig.trigger == Trigger::Social) { _diagnostics.Finish(); }
+}
+
+void BehaviorWallyReaction::OnBehaviorLeftActivatableScope()
+{
+  if (_iConfig.trigger != Trigger::Social) { return; }
+  _diagnostics.Enable(false);
+  _snapshot.Write({});
+  _nextDiagnostics_s = _nextFlagCheck_s = 0.f;
 }
 
 void BehaviorWallyReaction::UpdateSocial(float now)
 {
-  if (!GetBEI().HasMicComponent()) { return; }
   if (now >= _nextFlagCheck_s) {
-    _socialEnabled = WallyMicFlags::SocialEnabled();
+    _socialOptIn = WallyMicFlags::GreetingOptIn();
+    _socialEnabled = _socialOptIn && WallyMicFlags::Unmuted();
     _nextFlagCheck_s = now + (_socialEnabled ? 0.1f : 1.f);
   }
+  const auto context = SocialContext(now);
+  if (!GetBEI().HasMicComponent()) {
+    UpdateDiagnostics(now, context, "unavailable");
+    return;
+  }
   auto& gate = GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting();
-  gate.Allow(EngineMs(), (TimeStamp_t)GetBEI().GetRobotInfo().GetLastMsgTimestamp(),
-             _socialEnabled && SocialContext(now));
+  const uint32_t tick = EngineMs();
+  const auto stamp = (TimeStamp_t)GetBEI().GetRobotInfo().GetLastMsgTimestamp();
+  _diagnostics.Blocked(gate.TakeOutcome());
+  if (context != Context::Open && gate.HasCandidate()) {
+    _diagnostics.Blocked(SocialDiagnostics::Name(context));
+  }
+  gate.Allow(tick, stamp, context == Context::Open);
+  UpdateDiagnostics(now, context, gate.State(tick, stamp));
 }
 
 bool BehaviorWallyReaction::SocialReady(float now) const
@@ -204,7 +243,7 @@ bool BehaviorWallyReaction::SocialReady(float now) const
   return _socialEnabled && GetBEI().HasMicComponent() &&
          GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting().Ready(
            EngineMs(), (TimeStamp_t)GetBEI().GetRobotInfo().GetLastMsgTimestamp()) &&
-         SocialContext(now) && WallyMicFlags::SocialEnabled();
+         SocialContext(now) == Context::Open && WallyMicFlags::SocialEnabled();
 }
 
 void BehaviorWallyReaction::UpdateTickle(float now)
@@ -356,11 +395,15 @@ void BehaviorWallyReaction::OnBehaviorActivated()
   const float now = Now();
   if (_iConfig.trigger == Trigger::Social) {
     if (!SocialReady(now)) { CancelSelf(); return; }
-    GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting().Reset();
+    auto& gate = GetBEI().GetMicComponent().GetMicDirectionHistory().GetSocialGreeting();
+    auto* say = new SayTextAction(_iConfig.texts[GetRNG().RandInt((int)_iConfig.texts.size())]);
+    const auto requested = EngineMs();
+    auto marker = _diagnostics.Start(gate.DecisionMs(requested), requested);
+    if (marker) { say->SetPlaybackObserver([marker]() { *marker = EngineMs(); }); }
+    gate.Reset();
     _cooldownUntil_s = now + _iConfig.cooldown_s;
     _activatedAt_s = now;
-    DelegateIfInControl(new SayTextAction(_iConfig.texts[GetRNG().RandInt((int)_iConfig.texts.size())]),
-                        [this]() { CancelSelf(); });
+    DelegateIfInControl(say, [this]() { CancelSelf(); });
     return;
   }
   _firedAt_s = -1.f;
@@ -431,6 +474,7 @@ void BehaviorWallyReaction::BehaviorUpdate()
   if( !IsActivated() ) { return; }
   const float now = Now();
   if (_iConfig.trigger == Trigger::Social) {
+    UpdateDiagnostics(now, Context::Open, "replying");
     if (!IsControlDelegated() || now - _activatedAt_s > 3.f || !WallyMicFlags::SocialEnabled()) {
       CancelDelegates(false);
       CancelSelf();

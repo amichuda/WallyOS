@@ -22,6 +22,7 @@
 #include "clad/types/textToSpeechTypes.h"
 #include "util/helpers/templateHelpers.h"
 #include "util/signals/simpleSignal_fwd.h"
+#include <functional>
 
 
 namespace Anki {
@@ -52,6 +53,9 @@ public:
   // The animation group should contain animations that have the special audio keyframe for
   // Audio::GameEvent::GenericEvent::Play__Robot_Vic__External_Voice_Text
   void SetAnimationTrigger(AnimationTrigger trigger, u8 ignoreTracks = 0);
+
+  // Optional, one shot. Playing is a software signal, not an acoustic measurement.
+  void SetPlaybackObserver(std::function<void()> fn) { _playbackObserver = fn; }
 
 protected:
 
@@ -98,6 +102,7 @@ private:
 
   using CallbackType = std::function<void(const UtteranceState& state)>;
   std::shared_ptr<CallbackType> _callbackPtr;
+  std::function<void()> _playbackObserver;
 
   // VIC-2151: Fit-to-duration not supported on victor
   // DEPRECATED: This feature has been moved to behaviors using TextToSpeechCoordinator

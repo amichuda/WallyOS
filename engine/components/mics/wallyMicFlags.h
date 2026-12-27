@@ -22,10 +22,12 @@ inline bool FlagIs(const char* path, char expected)
 
 inline bool Unmuted() { return FlagIs("/tmp/wally_mic_muted", '0'); }
 
-inline bool SocialEnabled()
+inline bool GreetingOptIn()
 {
-  return FlagIs("/data/data/com.anki.victor/persistent/wally/social_greeting", '1') && Unmuted();
+  return FlagIs("/data/data/com.anki.victor/persistent/wally/social_greeting", '1');
 }
+
+inline bool SocialEnabled() { return GreetingOptIn() && Unmuted(); }
 
 } // namespace WallyMicFlags
 } // namespace Vector

@@ -24,3 +24,5 @@ Before release, build both the animation process and engine together and check o
 - Compare a quiet greeting, repeated greetings, non-speech sounds, no face, a face leaving, nearby conversations, speaker playback and ordinary wake commands.
 - Measure end-of-sound to audible response and count false greetings. Keep aggregate measurements only. Tune the power and timing thresholds with real room noise.
 - Compare network activity against the disabled baseline. Confirm the greeting opens no speech stream or new outbound connection.
+
+See the [optional greeting monitor](social-diagnostics.md) and [companion roadmap](companion-roadmap.md).
