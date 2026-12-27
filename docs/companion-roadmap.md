@@ -1,5 +1,7 @@
 # Companion development roadmap
 
+**[Start the next cloud session here](cloud-handoff.md)** to identify the existing Wire-Pod installation before integrating the dashboard.
+
 These milestones describe development order. A merged branch does not imply a validated firmware image.
 
 | Phase | Scope | Evidence still needed |
