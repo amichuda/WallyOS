@@ -15,6 +15,7 @@
 
 #include "coretech/common/shared/types.h"
 #include "engine/components/mics/micDirectionTypes.h"
+#include "engine/components/mics/socialGreeting.h"
 #include "engine/engineTimeStamp.h"
 #include "engine/robotComponents_fwd.h"
 #include "clad/robotInterface/messageRobotToEngine.h"
@@ -45,6 +46,7 @@ public:
   static constexpr uint32_t kMicDirectionHistoryLen = kMicDirectionHistory_ms / kTimePerDirectionUpdate_ms;
 
   void AddMicSample( const RobotInterface::MicDirection& message );
+  SocialGreeting& GetSocialGreeting() { return _socialGreeting; }
   void AddDirectionSample(EngineTimeStamp_t timestamp, bool isVadActive, MicDirectionIndex newIndex, MicDirectionConfidence newConf,
                           MicDirectionIndex selectedDirection);
   void AddMicPowerSample(EngineTimeStamp_t timestamp, float powerLevel, float noiseFloor);
@@ -121,6 +123,7 @@ private:
   };
   
   SoundTrackingData         _soundTrackingData;
+  SocialGreeting            _socialGreeting;
   VadTrackingData           _vadTrackingData;
   WebServerData             _webServerData;
   std::vector<SoundReactionListener> _soundReactors;

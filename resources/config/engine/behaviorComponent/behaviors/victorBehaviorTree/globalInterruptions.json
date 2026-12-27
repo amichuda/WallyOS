@@ -37,6 +37,7 @@
     "WallyTooHot", // WallyOS: close to a thermal limit, rests a moment
     "WallyPeekabooBack", // WallyOS: a face he was watching hid and came back
     "OptionalReactions",
+    "WallySocialGreeting",
     "StayOnChargerUntilCharged", // delegate includes ReactToSoundAwake
     "ReactToSoundAwake",
     "ConfirmHabitat",

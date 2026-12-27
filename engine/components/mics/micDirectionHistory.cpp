@@ -73,6 +73,8 @@ void MicDirectionHistory::AddMicSample(const RobotInterface::MicDirection& messa
   AddDirectionSample(currentTime_ms, (message.activeState == 1),
                      message.direction, message.confidence, message.selectedDirection);
   _soundTrackingData.isSpeakerAudible = message.isSpeakerAudible;
+  _socialGreeting.Observe((TimeStamp_t)currentTime_ms, message.timestamp, message.activeState, message.direction,
+                          message.isSpeakerAudible, message.latestPowerValue, message.latestNoiseFloor);
   AddMicPowerSample(currentTime_ms, message.latestPowerValue, message.latestNoiseFloor);
   AddVadLogSample(currentTime_ms, message.latestNoiseFloor, message.activeState);
 
